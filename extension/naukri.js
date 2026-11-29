@@ -469,8 +469,9 @@
     '[class*="easyApply"]',   '[class*="easy-apply"]',
     '[class*="quick-apply"]', '[class*="quickApply"]',
     '[class*="apply-popup"]', '[class*="applyPopup"]',
+    '[class*="naukri-modal"]','[class*="naukriModal"]',
     '.apply-message', '.bot-container',
-    '[role="dialog"][class*="apply"]',
+    '[role="dialog"]',
   ];
 
   function findModal() {
@@ -480,10 +481,27 @@
         if (isVis(el)) return el;
       } catch {}
     }
-    // Fallback: any visible dialog/overlay mentioning CTC or notice
-    for (const d of document.querySelectorAll('[role="dialog"],[class*="modal"],[class*="overlay"],[class*="popup"]')) {
+    // Fallback 1: any visible container mentioning CTC or notice
+    for (const d of document.querySelectorAll('[class*="modal"],[class*="overlay"],[class*="popup"],[class*="drawer"],[class*="sheet"]')) {
       if (!isVis(d)) continue;
       if (/current\s*ctc|expected\s*ctc|notice\s*period|quick\s*apply|easy\s*apply/i.test(d.textContent)) return d;
+    }
+    // Fallback 2: visible form inputs NOT in header/searchbar — walk up to their floating container
+    const inputs = [...document.querySelectorAll(
+      'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),select'
+    )].filter(inp => {
+      if (!isVis(inp)) return false;
+      if (inp.closest('header,nav,[class*="search-bar"],[class*="searchBar"],[class*="header"]')) return false;
+      return true;
+    });
+    for (const inp of inputs) {
+      let el = inp.parentElement;
+      while (el && el !== document.body) {
+        const st = window.getComputedStyle(el);
+        if ((st.position === 'fixed' || st.position === 'absolute') &&
+            parseInt(st.zIndex || '0') > 10) return el;
+        el = el.parentElement;
+      }
     }
     return null;
   }
@@ -621,9 +639,12 @@
     await sleep(2000);
     await detectAndFill(true);
 
-    // Wait up to 40s for submission
+    // Wait up to 60s for submission — only trust S.submitted (set by submit click)
+    // or URL navigating to the Naukri applied-confirmation page.
+    // Do NOT check page text: Naukri renders "Thank you for applying" in the
+    // background even before the popup form is submitted.
     let waited = 0;
-    while (waited < 40000) {
+    while (waited < 60000) {
       await sleep(1000); waited += 1000;
       if (S.submitted) {
         renderPanel(`Hunt ${idx + 1}/${queue.length}: applied ✓`);
@@ -631,15 +652,15 @@
         await huntAdvance(await getHunt(), [...applied, location.href]);
         return;
       }
-      if (/application.*submitted|successfully applied|thank.*apply|applied successfully/i
-          .test(document.body?.innerText || '')) {
-        renderPanel(`Hunt ${idx + 1}/${queue.length}: applied ✓`);
-        await sleep(HUNT_STEP_MS);
+      if (/\/myapply\/|saveApply|applyconfirm/i.test(location.href)) {
         await huntAdvance(await getHunt(), [...applied, location.href]);
         return;
       }
-      if (/\/myapply\/|saveApply|applyconfirm/i.test(location.href)) {
-        await huntAdvance(await getHunt(), [...applied, location.href]);
+      // If the modal closed and nothing submitted, re-check every 5s
+      if (waited % 5000 === 0 && !findModal()) {
+        // Modal gone with no submit — probably dismissed or one-click applied
+        const h2 = await getHunt();
+        await huntAdvance(h2, applied);
         return;
       }
     }
