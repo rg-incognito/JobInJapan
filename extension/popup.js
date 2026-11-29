@@ -36,3 +36,17 @@ async function inTab(command) {
 }
 $("fill").addEventListener("click", () => inTab("refill"));
 $("clear").addEventListener("click", () => inTab("clear"));
+
+// Hunt button: show/hide based on current hunt state
+chrome.storage.local.get("nfHunt", ({ nfHunt }) => {
+  const hunting = nfHunt?.active;
+  $("hunt").style.display    = hunting ? "none"  : "";
+  $("stophunt").style.display = hunting ? ""     : "none";
+  if (hunting) {
+    const idx = (nfHunt.idx || 0) + 1;
+    const tot = (nfHunt.queue || []).length;
+    $("stophunt").textContent = `Stop Hunt (${idx}/${tot || '?'})`;
+  }
+});
+$("hunt").addEventListener("click", () => inTab("hunt"));
+$("stophunt").addEventListener("click", () => inTab("stop_hunt"));

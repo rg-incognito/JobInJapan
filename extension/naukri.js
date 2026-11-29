@@ -520,11 +520,169 @@
   });
   pageObs.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
-  // Manual trigger from popup button (refill) or DevTools console
+  // ── Hunt mode ────────────────────────────────────────────────────────────
+  // Auto-searches Naukri and applies to jobs one by one.
+  // Persisted in chrome.storage.local['nfHunt'] across page navigations.
+
+  const HUNT_SEARCH_URL = 'https://www.naukri.com/software-engineer-jobs?experience=2,3&jobAge=3';
+  const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|test(er|ing)[^a-z]|\bsdet\b|automation (engineer|test)|devops|site reliability|data engineer|frontend.{0,8}only|\bstaff\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
+  const HUNT_MAX_JOBS = 15;
+  const HUNT_STEP_MS  = 3500;
+
+  async function getHunt() {
+    const { nfHunt } = await chrome.storage.local.get('nfHunt');
+    return nfHunt || null;
+  }
+  async function putHunt(patch) {
+    const cur = await getHunt() || {};
+    await chrome.storage.local.set({ nfHunt: { ...cur, ...patch } });
+  }
+
+  async function maybeResumeHunt() {
+    const h = await getHunt();
+    if (!h?.active) return;
+    const url = location.href;
+    // Arrived at a confirmation/applied page — record and advance
+    if (/\/myapply\/|saveApply|applyconfirm|\/mnjuser\/homepage/i.test(url) && h.phase === 'apply') {
+      initPanel(); renderPanel('Hunt: applied ✓ — moving on…');
+      await huntAdvance(h, [...(h.applied || []), h.currentJob || url]);
+      return;
+    }
+    // On a job detail page — try to apply
+    if (url.includes('/job-listings-')) {
+      await huntDoJob(h);
+      return;
+    }
+    // On search/listing page — collect and start
+    if (h.phase === 'search') await huntCollect(h);
+  }
+
+  async function huntCollect(h) {
+    await sleep(2500);
+    const applied = h.applied || [];
+    const links = [...new Set(
+      [...document.querySelectorAll('a[href*="/job-listings-"]')]
+        .map(a => a.href.split('?')[0])
+    )].filter(u => !applied.includes(u)).slice(0, HUNT_MAX_JOBS);
+
+    if (!links.length) {
+      initPanel(); renderPanel('Hunt: no new jobs found on this page.');
+      await putHunt({ active: false });
+      return;
+    }
+    await putHunt({ queue: links, idx: 0, phase: 'apply', applied });
+    initPanel(); renderPanel(`Hunt: ${links.length} jobs queued — starting…`);
+    await sleep(800);
+    location.href = links[0];
+  }
+
+  async function huntDoJob(h) {
+    await sleep(2500);
+    const idx   = h.idx || 0;
+    const queue = h.queue || [];
+    const applied = h.applied || [];
+
+    // Title filter
+    const titleEl = document.querySelector('[class*="jd-header"] h1,[class*="jobTitle"],[class*="job-title"],h1');
+    const title = titleEl?.textContent?.trim() || document.title;
+    if (HUNT_SKIP_RX.test(title)) {
+      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: skip — ${title.slice(0, 45)}`);
+      await sleep(800);
+      await huntAdvance(h, applied);
+      return;
+    }
+    // Skip external apply
+    const extBtn = [...document.querySelectorAll('a,button')]
+      .find(b => /apply on company website|apply on employer/i.test(b.textContent));
+    if (extBtn) {
+      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: external — skipping`);
+      await sleep(800);
+      await huntAdvance(h, applied);
+      return;
+    }
+
+    await putHunt({ currentJob: location.href });
+    await loadCtx();
+    initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: clicking Apply…`);
+
+    const applyBtn = document.querySelector(
+      'button.apply-button,[class*="apply-button"],[class*="applyButton"]'
+    );
+    if (!applyBtn) {
+      renderPanel(`Hunt ${idx + 1}/${queue.length}: no Apply btn — skipping`);
+      await sleep(800);
+      await huntAdvance(h, applied);
+      return;
+    }
+    applyBtn.click();
+
+    // Wait up to 40s for submission
+    let waited = 0;
+    while (waited < 40000) {
+      await sleep(1000); waited += 1000;
+      if (S.submitted) {
+        renderPanel(`Hunt ${idx + 1}/${queue.length}: applied ✓`);
+        await sleep(HUNT_STEP_MS);
+        await huntAdvance(await getHunt(), [...applied, location.href]);
+        return;
+      }
+      if (/application.*submitted|successfully applied|thank.*apply|applied successfully/i
+          .test(document.body?.innerText || '')) {
+        renderPanel(`Hunt ${idx + 1}/${queue.length}: applied ✓`);
+        await sleep(HUNT_STEP_MS);
+        await huntAdvance(await getHunt(), [...applied, location.href]);
+        return;
+      }
+      if (/\/myapply\/|saveApply|applyconfirm/i.test(location.href)) {
+        await huntAdvance(await getHunt(), [...applied, location.href]);
+        return;
+      }
+    }
+    renderPanel(`Hunt ${idx + 1}/${queue.length}: timeout — moving on`);
+    await sleep(800);
+    await huntAdvance(await getHunt(), applied);
+  }
+
+  async function huntAdvance(h, applied) {
+    const nextIdx = (h.idx || 0) + 1;
+    const queue   = h.queue || [];
+    if (nextIdx >= queue.length) {
+      await putHunt({ active: false, applied, phase: 'done' });
+      initPanel(); renderPanel(`Hunt complete! Applied to ${applied.length} jobs.`);
+      return;
+    }
+    await putHunt({ idx: nextIdx, applied, phase: 'apply', submitted: false });
+    S.submitted = false;
+    await sleep(1000);
+    location.href = queue[nextIdx];
+  }
+
+  async function startHunt() {
+    await chrome.storage.local.set({
+      nfHunt: { active: true, queue: [], idx: 0, applied: [], phase: 'search' }
+    });
+    initPanel(); renderPanel('Hunt: navigating to job search…');
+    await sleep(500);
+    location.href = HUNT_SEARCH_URL;
+  }
+
+  async function stopHunt() {
+    await putHunt({ active: false });
+    initPanel(); renderPanel('Hunt stopped.');
+  }
+
+  // ── Manual triggers from popup ────────────────────────────────────────
   window.addEventListener('message', e => {
-    if (e.source === window && e.data?.naukrifill === 'refill') detectAndFill(true);
+    if (e.source !== window) return;
+    if (e.data?.naukrifill === 'refill')     detectAndFill(true);
+    if (e.data?.naukrifill === 'hunt')       startHunt();
+    if (e.data?.naukrifill === 'stop_hunt')  stopHunt();
   });
 
-  // Initial check in case the modal is already open when the script loads
-  setTimeout(() => detectAndFill(), 1500);
+  // Initial check: resume hunt if active, otherwise look for open modal
+  maybeResumeHunt().then(() => {
+    if (!window._nfHuntResumed) setTimeout(() => detectAndFill(), 1500);
+  });
+  // Let detectAndFill run even when hunt mode is not active
+  setTimeout(() => { if (!S.panelRoot) detectAndFill(); }, 1600);
 })();
