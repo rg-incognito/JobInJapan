@@ -1,6 +1,18 @@
 // JobFill service worker: talks to the local server (python src/autofill_server.py) for the content script.
 const SERVER = "http://127.0.0.1:8765";
 
+// Auto-inject naukri.js on Naukri tabs when a hunt is in progress,
+// so the hunt survives page navigations without needing "On all sites" permission.
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (info.status !== "complete") return;
+  if (!tab.url || !tab.url.includes("naukri.com")) return;
+  const { nfHunt } = await chrome.storage.local.get("nfHunt");
+  if (!nfHunt?.active) return;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["naukri.js"] });
+  } catch (_) { /* tab may not be accessible */ }
+});
+
 async function post(path, body) {
   const r = await fetch(SERVER + path, {
     method: "POST",

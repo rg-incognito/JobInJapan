@@ -606,7 +606,7 @@
     initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: clicking Apply…`);
 
     const applyBtn = document.querySelector(
-      'button.apply-button,[class*="apply-button"],[class*="applyButton"]'
+      'button#apply-button, button[class*="apply-button"], button[class*="applyButton"]'
     );
     if (!applyBtn) {
       renderPanel(`Hunt ${idx + 1}/${queue.length}: no Apply btn — skipping`);
