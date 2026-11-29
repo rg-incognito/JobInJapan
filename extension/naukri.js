@@ -543,7 +543,7 @@
   // Persisted in chrome.storage.local['nfHunt'] across page navigations.
 
   const HUNT_SEARCH_URL = 'https://www.naukri.com/software-engineer-jobs?experience=2,3&jobAge=3';
-  const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|test(er|ing)[^a-z]|\bsdet\b|automation (engineer|test)|devops|site reliability|data engineer|frontend.{0,8}only|\bstaff\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
+  const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|test(er|ing)[^a-z]|\bsdet\b|automation (engineer|test)|devops|site reliability|data engineer|frontend.{0,8}only|\bstaff\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b|\barchitect\b|\blead\b|\bmanager\b|\bsenior\s+lead\b/i;
   const HUNT_MAX_JOBS = 15;
   const HUNT_STEP_MS  = 3500;
 
