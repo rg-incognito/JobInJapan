@@ -381,21 +381,22 @@
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
-      // Log what IS visible so we can debug what the chatbot is showing
-      const visBtns = [...modal.querySelectorAll('button,[role=button]')]
-        .filter(b => isVis(b)).map(b => b.textContent.trim().slice(0, 25));
-      const previewText = (modal.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-      huntLog('WAIT', `No input/chips. Btns:[${visBtns.join('|')}] "${previewText}"`,
+      // Log all short visible leaf text so we know what CTA is present
+      const visLeafs = [...modal.querySelectorAll('*')]
+        .filter(el => isVis(el) && !el.children.length)
+        .map(el => el.textContent.trim()).filter(t => t && t.length < 50);
+      huntLog('WAIT', `No input/chips. Leaves:[${visLeafs.slice(0, 8).join(' | ')}]`,
         { job_idx: S.huntIdx, job_total: S.huntTotal });
 
-      // Welcome / "Let's start" screen — click the proceed button
-      const startBtn = [...modal.querySelectorAll('button,[role=button]')]
-        .filter(b => isVis(b))
-        .find(b => /^(let'?s\s+)?(start|begin|continue|next|proceed|go)(\s+now)?$|^ok$/i
-          .test(b.textContent.trim()));
+      // Welcome / "Let's start" screen — search ALL visible elements for a proceed CTA
+      // (not just <button> — Naukri's start button can be a span/div/a)
+      const startBtn = [...modal.querySelectorAll('*')]
+        .filter(el => isVis(el))
+        .find(el => /^(let'?s\s+)?(start|begin|continue|next|proceed|go)(\s+now)?$|^ok$|^sure$|^got\s+it$/i
+          .test((el.textContent || '').trim()));
       if (startBtn) {
         startBtn.click();
-        huntLog('INFO', `Clicked start: "${startBtn.textContent.trim()}"`,
+        huntLog('INFO', `Clicked welcome start: "${startBtn.textContent.trim()}"`,
           { job_idx: S.huntIdx, job_total: S.huntTotal });
         S.running = false; return;
       }
