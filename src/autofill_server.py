@@ -349,13 +349,28 @@ class H(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _send(self, code, obj):
+    def _send(self, code, obj, cors=False):
         data = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        """CORS preflight for /hunt_log (called from naukri.com page context)."""
+        if not self.headers.get("Host", "") in ALLOWED_HOSTS:
+            self.send_response(403); self.end_headers(); return
+        if self.path.startswith("/hunt_log"):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+        else:
+            self.send_response(405); self.end_headers()
 
     def do_GET(self):
         if not self._guard():
@@ -383,7 +398,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"applied": mark_applied(body)})
             if self.path.startswith("/hunt_log"):
                 hunt_log(body)
-                return self._send(200, {"ok": True})
+                return self._send(200, {"ok": True}, cors=True)
         except Exception as e:  # keep the server alive, report the error to the extension
             return self._send(500, {"error": repr(e)})
         self._send(404, {"error": "not found"})
