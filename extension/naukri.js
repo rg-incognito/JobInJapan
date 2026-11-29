@@ -67,10 +67,9 @@
       return { key: 'notice', value: String(nd), pickRxs: picks };
     }
 
-    // ── Tech-specific experience (checked BEFORE generic so "Python exp in years" routes here) ──
-    if (/years?.{0,20}exp.{0,20}(java(?!script)|spring\b|spring\s*boot|python|javascript|js\b|node\.?js|sql|postgres)/i.test(t)
-        || /(java(?!script)|spring\b|spring\s*boot|python|javascript|js\b|node\.?js|sql|postgres).{0,20}exp/i.test(t)
-        || /exp(erience)?\s+(with|in|on|of).{0,20}(java(?!script)|spring\b|spring\s*boot|python|javascript|js\b|node\.?js|sql|postgres)/i.test(t))
+    // ── Tech-specific experience: question mentions a stack AND asks for years ──
+    const TECH_RX = /(java(?!script)|spring\b|spring\s*boot|python|javascript|js\b|node\.?js|sql|postgres|react\b|angular|typescript|aws|azure|kubernetes|docker|go\b(?!lang)|golang)/i;
+    if (TECH_RX.test(t) && /how\s+many\s+years?|years?.{0,30}exp|exp.{0,30}years?|\bin\s+years?\b|years?\s+of\s+exp|\bno\.?\s+of\s+years?\b/i.test(t))
       return { key: 'tech_exp', value: String(yr), pickRxs: [/^3\s*(years?|yrs?)?$/i, /2[\s-]+3/i, /3[\s-]+5/i] };
 
     // ── Total experience (not tech-specific) ──
@@ -297,8 +296,8 @@
   function findSendBtn(modal) {
     const all = [...modal.querySelectorAll('button,[role=button]')].filter(b => b.offsetParent);
     for (const b of all) {
-      const s = ((b.className || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '')).toLowerCase();
-      if (/\bsend\b|\bsubmit\b|\bnext\b|\bproceed\b|\bcontinue\b|\bgo\b/.test(s)) return b;
+      const s = ((b.className || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '') + ' ' + b.textContent).toLowerCase();
+      if (/\bsend\b|\bsubmit\b|\bnext\b|\bproceed\b|\bcontinue\b|\bgo\b|\bsave\b/.test(s)) return b;
     }
     const area = modal.querySelector('[class*="input"],[class*="bottom"],[class*="footer"],[class*="send"]');
     if (area) {
@@ -366,7 +365,7 @@
       if (!S.submitted && S.needs === 0 && S.filled > 0) {
         const finalBtn = [...modal.querySelectorAll('button,[role=button]')]
           .filter(b => isVis(b))
-          .find(b => /submit\s*(application)?|^apply(\s+now)?$|confirm\s*application/i.test(b.textContent.trim()));
+          .find(b => /submit\s*(application)?|^apply(\s+now)?$|confirm\s*application|^save\s*&?\s*submit|^save\s*application/i.test(b.textContent.trim()));
         if (finalBtn) {
           S.submitted = true;
           await sleep(800);
