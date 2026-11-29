@@ -591,12 +591,13 @@
       await huntAdvance(h, applied);
       return;
     }
-    // Skip external apply
+    // External apply — click through, new tab handled by content.js, advance immediately
     const extBtn = [...document.querySelectorAll('a,button')]
       .find(b => /apply on company website|apply on employer/i.test(b.textContent));
     if (extBtn) {
-      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: external — skipping`);
-      await sleep(800);
+      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: external — opening…`);
+      extBtn.click();
+      await sleep(3000); // let the new tab open
       await huntAdvance(h, applied);
       return;
     }
@@ -615,6 +616,10 @@
       return;
     }
     applyBtn.click();
+
+    // Give the modal/chatbot 2s to open, then explicitly trigger fill
+    await sleep(2000);
+    await detectAndFill(true);
 
     // Wait up to 40s for submission
     let waited = 0;
