@@ -84,9 +84,13 @@
       return { key: 'city', value: city, pickRxs: [/pune/i, /maharashtra/i, /india/i] };
     }
 
-    // ── Preferred work mode ──
-    if (/preferred.{0,20}(work\s+)?(mode|type)|work\s+from\s+(home|office)|remote\s+or\s+onsite/i.test(t))
-      return { key: 'work_mode', value: 'Hybrid', pickRxs: [/hybrid/i, /both/i] };
+    // ── Preferred work mode (open-ended choice) ──
+    if (/preferred.{0,20}(work\s+)?(mode|type)|remote\s+or\s+on.?site/i.test(t))
+      return { key: 'work_mode', value: 'Hybrid', pickRxs: [/hybrid/i, /both/i, /office/i, /on.?site/i] };
+
+    // ── Are you open/willing to work from office? (yes/no) ──
+    if (/open.{0,30}work\s+(from\s+)?office|work\s+from\s+(home|office)|wfh|wfo\b/i.test(t))
+      return { key: 'wfo', value: 'Yes', pickRxs: [/^yes/i, /office/i, /hybrid/i, /both/i] };
 
     // ── Willing to relocate ──
     if (/willing.{0,20}relocat|ready.{0,20}relocat|open.{0,20}relocat/i.test(t))
@@ -311,7 +315,7 @@
   }
 
   function findChips(modal) {
-    return [...modal.querySelectorAll(
+    const byClass = [...modal.querySelectorAll(
       '[class*="chip"],[class*="Chip"],[class*="option-btn"],[class*="optionBtn"],' +
       '[class*="quick-reply"],[class*="quickReply"],[class*="quick_reply"],' +
       '[class*="choice-btn"],[class*="choiceBtn"],[class*="chatbot-option"],' +
@@ -321,6 +325,18 @@
       const t = norm(el.textContent).trim();
       return t.length > 0 && t.length < 60;
     });
+    if (byClass.length) return byClass;
+
+    // Fallback: cursor:pointer leaf elements with short text — catches Naukri's
+    // Yes/No/Skip spans that don't use chip class names
+    return [...modal.querySelectorAll('span,a,li,div,p')]
+      .filter(el => {
+        if (!isVis(el)) return false;
+        const t = (el.textContent || '').trim();
+        if (!t || t.length > 60) return false;
+        if (el.children.length > 1) return false; // skip containers
+        return window.getComputedStyle(el).cursor === 'pointer';
+      });
   }
 
   function getLastBotMessage(modal) {
