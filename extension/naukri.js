@@ -555,12 +555,12 @@
   // Auto-searches Naukri and applies to jobs one by one.
   // Persisted in chrome.storage.local['nfHunt'] across page navigations.
 
-  // Three search URLs: collect from each until HUNT_MAX_JOBS is reached.
-  // Uses keyword search (/jobs?keyword=) which applies experience filter server-side.
+  // Search URLs tried in order until HUNT_MAX_JOBS jobs are collected.
+  // Recommended jobs page is first — Naukri's AI already matched these to the profile.
   const HUNT_SEARCH_URLS = [
+    'https://www.naukri.com/mnjuser/recommendedjobs',
     'https://www.naukri.com/jobs?keyword=software+engineer&experience=0,4&salary=5,20&jobAge=15',
     'https://www.naukri.com/jobs?keyword=java+developer&experience=0,4&salary=5,20&jobAge=15',
-    'https://www.naukri.com/jobs?keyword=backend+developer&experience=0,4&salary=5,20&jobAge=15',
   ];
   // Hard-disqualifier filter applied during COLLECTION only (QA/test/SDET/DevOps per CLAUDE.md)
   const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
