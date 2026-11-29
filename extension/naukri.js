@@ -546,11 +546,12 @@
   // Auto-searches Naukri and applies to jobs one by one.
   // Persisted in chrome.storage.local['nfHunt'] across page navigations.
 
-  // Three search URLs: collect from each until HUNT_MAX_JOBS is reached
+  // Three search URLs: collect from each until HUNT_MAX_JOBS is reached.
+  // Uses keyword search (/jobs?keyword=) which applies experience filter server-side.
   const HUNT_SEARCH_URLS = [
-    'https://www.naukri.com/software-engineer-jobs?experience=1,5&jobAge=15',
-    'https://www.naukri.com/java-developer-jobs?experience=1,5&jobAge=15',
-    'https://www.naukri.com/backend-developer-jobs?experience=1,5&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=software+engineer&experience=0,4&salary=5,20&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=java+developer&experience=0,4&salary=5,20&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=backend+developer&experience=0,4&salary=5,20&jobAge=15',
   ];
   // Hard-disqualifier filter applied during COLLECTION only (QA/test/SDET/DevOps per CLAUDE.md)
   const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
@@ -610,13 +611,11 @@
         .map(a => a.href.split('?')[0])
     )].filter(u => u && !applied.includes(u) && !existing.includes(u));
 
-    // Filter only during collection: QA/DevOps/SDET by URL-title, exp > 6 by URL
+    // Filter only during collection: skip QA/DevOps/SDET by URL-extracted title
     const kept = [], skipLog = [];
     for (const url of rawLinks) {
       const t = titleFromUrl(url);
-      const expM = url.match(/-(\d+)-to-(\d+)-years?-/i);
-      if (HUNT_SKIP_RX.test(t))                        { skipLog.push(`role(${t})`);         continue; }
-      if (expM && parseInt(expM[1]) > 6)               { skipLog.push(`exp(${expM[1]}+yr)`); continue; }
+      if (HUNT_SKIP_RX.test(t)) { skipLog.push(`role(${t.slice(0, 30)})`); continue; }
       kept.push(url);
     }
 
