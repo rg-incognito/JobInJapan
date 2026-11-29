@@ -542,7 +542,7 @@
   // Persisted in chrome.storage.local['nfHunt'] across page navigations.
 
   const HUNT_SEARCH_URL = 'https://www.naukri.com/software-engineer-jobs?experience=2,3&jobAge=3';
-  const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|test(er|ing)[^a-z]|\bsdet\b|automation (engineer|test)|devops|site reliability|data engineer|frontend.{0,8}only|\bstaff\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b|\barchitect\b|\blead\b|\bmanager\b|\bsenior\s+lead\b/i;
+  const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
   const HUNT_MAX_JOBS = 15;
   const HUNT_STEP_MS  = 3500;
 
@@ -599,12 +599,21 @@
     const queue = h.queue || [];
     const applied = h.applied || [];
 
-    // Title filter
+    // URL experience cap: Naukri encodes range as "X-to-Y-years" in the URL
+    const urlExpMatch = location.href.match(/-(\d+)-to-(\d+)-years?-/i);
+    if (urlExpMatch && parseInt(urlExpMatch[1]) > 6) {
+      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: skip — requires ${urlExpMatch[1]}+ yrs`);
+      await sleep(500);
+      await huntAdvance(h, applied);
+      return;
+    }
+
+    // Title filter — only hard disqualifiers from CLAUDE.md
     const titleEl = document.querySelector('[class*="jd-header"] h1,[class*="jobTitle"],[class*="job-title"],h1');
     const title = titleEl?.textContent?.trim() || document.title;
     if (HUNT_SKIP_RX.test(title)) {
       initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: skip — ${title.slice(0, 45)}`);
-      await sleep(800);
+      await sleep(500);
       await huntAdvance(h, applied);
       return;
     }
