@@ -13,6 +13,7 @@
     ctx: null, running: false, panelRoot: null, panelShadow: null,
     filled: 0, needs: 0, lastQ: '', answeredQs: new Set(),
     chatObs: null, modalEl: null, pageTimer: null, submitted: false,
+    huntIdx: 0, huntTotal: 0,
   };
 
   const sleep  = ms => new Promise(r => setTimeout(r, ms));
@@ -394,11 +395,13 @@
             S.answeredQs.add(qKey);
             S.filled++;
             status(`✓ ${m.key}: ${norm(chip.textContent)}`);
+            huntLog('Q', `Q: ${qText.slice(0, 55)} → chip "${norm(chip.textContent)}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
             S.running = false; return;
           }
         }
         // Chips present but no pattern matched — wait for Rohit
         status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
+        huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`, { job_idx: S.huntIdx, job_total: S.huntTotal });
         S.needs++;
         S.running = false; return;
       }
@@ -407,6 +410,7 @@
       if (hasInp) {
         if (!m) {
           status(`? No match: ${qText.slice(0, 60)}`);
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → NO MATCH (needs manual)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
           S.needs++;
           S.running = false; return;
         }
@@ -430,6 +434,7 @@
         S.answeredQs.add(qKey);
         S.filled++;
         status(`✓ ${m.key}: ${val}`);
+        huntLog('Q', `Q: ${qText.slice(0, 55)} → "${val}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
       }
     } catch (e) { console.warn('[NaukriFill chatbot]', e); }
     S.running = false;
@@ -541,10 +546,31 @@
   // Auto-searches Naukri and applies to jobs one by one.
   // Persisted in chrome.storage.local['nfHunt'] across page navigations.
 
-  const HUNT_SEARCH_URL = 'https://www.naukri.com/software-engineer-jobs?experience=2,3&jobAge=3';
+  // Three search URLs: collect from each until HUNT_MAX_JOBS is reached
+  const HUNT_SEARCH_URLS = [
+    'https://www.naukri.com/software-engineer-jobs?experience=1,5&jobAge=15',
+    'https://www.naukri.com/java-developer-jobs?experience=1,5&jobAge=15',
+    'https://www.naukri.com/backend-developer-jobs?experience=1,5&jobAge=15',
+  ];
+  // Hard-disqualifier filter applied during COLLECTION only (QA/test/SDET/DevOps per CLAUDE.md)
   const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
   const HUNT_MAX_JOBS = 15;
   const HUNT_STEP_MS  = 3500;
+
+  // Fire-and-forget log to terminal via autofill server (ANSI-coloured output)
+  function huntLog(level, msg, extra = {}) {
+    fetch('http://127.0.0.1:8765/hunt_log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level, msg, ...extra }),
+    }).catch(() => {});
+  }
+
+  // Extract rough job title from Naukri job URL slug
+  function titleFromUrl(url) {
+    const m = url.match(/\/job-listings-(.+?)(?:-\d+-to-\d+-years?|-\d{9,})/i);
+    return m ? m[1].replace(/-/g, ' ').trim() : '';
+  }
 
   async function getHunt() {
     const { nfHunt } = await chrome.storage.local.get('nfHunt');
@@ -559,119 +585,146 @@
     const h = await getHunt();
     if (!h?.active) return;
     const url = location.href;
-    // Arrived at a confirmation/applied page — record and advance
     if (/\/myapply\/|saveApply|applyconfirm|\/mnjuser\/homepage/i.test(url) && h.phase === 'apply') {
       initPanel(); renderPanel('Hunt: applied ✓ — moving on…');
       await huntAdvance(h, [...(h.applied || []), h.currentJob || url]);
       return;
     }
-    // On a job detail page — try to apply
     if (url.includes('/job-listings-')) {
       await huntDoJob(h);
       return;
     }
-    // On search/listing page — collect and start
     if (h.phase === 'search') await huntCollect(h);
   }
 
   async function huntCollect(h) {
-    await sleep(2500);
-    const applied = h.applied || [];
-    const links = [...new Set(
+    await sleep(2000);
+    const applied      = h.applied || [];
+    const existing     = h.queue  || [];
+    const searchUrlIdx = h.searchUrlIdx ?? 0;
+    const searchName   = HUNT_SEARCH_URLS[searchUrlIdx]?.match(/naukri\.com\/([^?]+)/)?.[1] || `search-${searchUrlIdx + 1}`;
+
+    // Collect all job links on this page
+    const rawLinks = [...new Set(
       [...document.querySelectorAll('a[href*="/job-listings-"]')]
         .map(a => a.href.split('?')[0])
-    )].filter(u => !applied.includes(u)).slice(0, HUNT_MAX_JOBS);
+    )].filter(u => u && !applied.includes(u) && !existing.includes(u));
 
-    if (!links.length) {
-      initPanel(); renderPanel('Hunt: no new jobs found on this page.');
+    // Filter only during collection: QA/DevOps/SDET by URL-title, exp > 6 by URL
+    const kept = [], skipLog = [];
+    for (const url of rawLinks) {
+      const t = titleFromUrl(url);
+      const expM = url.match(/-(\d+)-to-(\d+)-years?-/i);
+      if (HUNT_SKIP_RX.test(t))                        { skipLog.push(`role(${t})`);         continue; }
+      if (expM && parseInt(expM[1]) > 6)               { skipLog.push(`exp(${expM[1]}+yr)`); continue; }
+      kept.push(url);
+    }
+
+    huntLog('INFO', `${searchName}: found ${rawLinks.length} links — kept ${kept.length}, skipped ${skipLog.length}`);
+    if (skipLog.length) huntLog('SKIP', skipLog.slice(0, 8).join(' | '));
+
+    const collected = [...existing, ...kept];
+
+    // If still short and there are more search URLs, go to the next one
+    if (collected.length < HUNT_MAX_JOBS && searchUrlIdx + 1 < HUNT_SEARCH_URLS.length) {
+      huntLog('INFO', `${collected.length}/${HUNT_MAX_JOBS} so far — moving to next search URL`);
+      await putHunt({ queue: collected, searchUrlIdx: searchUrlIdx + 1, phase: 'search' });
+      await sleep(600);
+      location.href = HUNT_SEARCH_URLS[searchUrlIdx + 1];
+      return;
+    }
+
+    const finalQueue = collected.slice(0, HUNT_MAX_JOBS);
+    if (!finalQueue.length) {
+      huntLog('ERR', 'No jobs found across all search URLs');
+      initPanel(); renderPanel('Hunt: no jobs found. Try opening Naukri and searching manually.');
       await putHunt({ active: false });
       return;
     }
-    await putHunt({ queue: links, idx: 0, phase: 'apply', applied });
-    initPanel(); renderPanel(`Hunt: ${links.length} jobs queued — starting…`);
+
+    await putHunt({ queue: finalQueue, idx: 0, phase: 'apply', applied, searchUrlIdx: 0 });
+    huntLog('OK', `${finalQueue.length} jobs queued — starting applications`);
+    initPanel(); renderPanel(`Hunt: ${finalQueue.length} jobs queued — starting…`);
     await sleep(800);
-    location.href = links[0];
+    location.href = finalQueue[0];
   }
 
   async function huntDoJob(h) {
     await sleep(2500);
-    const idx   = h.idx || 0;
-    const queue = h.queue || [];
+    const idx    = h.idx || 0;
+    const queue  = h.queue || [];
     const applied = h.applied || [];
 
-    // URL experience cap: Naukri encodes range as "X-to-Y-years" in the URL
-    const urlExpMatch = location.href.match(/-(\d+)-to-(\d+)-years?-/i);
-    if (urlExpMatch && parseInt(urlExpMatch[1]) > 6) {
-      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: skip — requires ${urlExpMatch[1]}+ yrs`);
-      await sleep(500);
-      await huntAdvance(h, applied);
-      return;
-    }
-
-    // Title filter — only hard disqualifiers from CLAUDE.md
+    // Show page title if available, else extract from URL
     const titleEl = document.querySelector('[class*="jd-header"] h1,[class*="jobTitle"],[class*="job-title"],h1');
-    const title = titleEl?.textContent?.trim() || document.title;
-    if (HUNT_SKIP_RX.test(title)) {
-      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: skip — ${title.slice(0, 45)}`);
-      await sleep(500);
-      await huntAdvance(h, applied);
-      return;
-    }
-    // External apply — click through, new tab handled by content.js, advance immediately
+    const title = titleEl?.textContent?.trim() || titleFromUrl(location.href) || document.title;
+    S.huntIdx   = idx + 1;
+    S.huntTotal = queue.length;
+
+    huntLog('INFO', `Job ${idx + 1}/${queue.length}: ${title}`,
+      { job_idx: idx + 1, job_total: queue.length, job_title: title, job_url: location.href });
+    initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: ${title.slice(0, 42)}`);
+
+    // External apply — open company site, advance immediately
     const extBtn = [...document.querySelectorAll('a,button')]
       .find(b => /apply on company website|apply on employer/i.test(b.textContent));
     if (extBtn) {
-      initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: external — opening…`);
+      huntLog('INFO', 'External — opening company site', { job_idx: idx + 1, job_total: queue.length });
+      renderPanel(`Hunt ${idx + 1}/${queue.length}: external — opening…`);
       extBtn.click();
-      await sleep(3000); // let the new tab open
+      await sleep(3000);
       await huntAdvance(h, applied);
       return;
     }
 
     await putHunt({ currentJob: location.href });
     await loadCtx();
-    initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: clicking Apply…`);
 
     const applyBtn = document.querySelector(
       'button#apply-button, button[class*="apply-button"], button[class*="applyButton"]'
     );
     if (!applyBtn) {
-      renderPanel(`Hunt ${idx + 1}/${queue.length}: no Apply btn — skipping`);
+      huntLog('WAIT', 'No Apply button found — skipping', { job_idx: idx + 1, job_total: queue.length });
+      renderPanel(`Hunt ${idx + 1}/${queue.length}: no Apply btn`);
       await sleep(800);
       await huntAdvance(h, applied);
       return;
     }
+
+    huntLog('INFO', 'Clicking Apply', { job_idx: idx + 1, job_total: queue.length });
+    renderPanel(`Hunt ${idx + 1}/${queue.length}: clicking Apply…`);
     applyBtn.click();
 
-    // Give the modal/chatbot 2s to open, then explicitly trigger fill
     await sleep(2000);
     await detectAndFill(true);
+    huntLog('INFO', 'Fill triggered — waiting for submit', { job_idx: idx + 1, job_total: queue.length });
 
-    // Wait up to 60s for submission — only trust S.submitted (set by submit click)
-    // or URL navigating to the Naukri applied-confirmation page.
-    // Do NOT check page text: Naukri renders "Thank you for applying" in the
-    // background even before the popup form is submitted.
+    // Wait up to 60s — advance only on S.submitted or /myapply/ URL
     let waited = 0;
     while (waited < 60000) {
       await sleep(1000); waited += 1000;
       if (S.submitted) {
+        huntLog('OK', `Applied ✓ (${waited / 1000}s)`, { job_idx: idx + 1, job_total: queue.length });
         renderPanel(`Hunt ${idx + 1}/${queue.length}: applied ✓`);
         await sleep(HUNT_STEP_MS);
         await huntAdvance(await getHunt(), [...applied, location.href]);
         return;
       }
       if (/\/myapply\/|saveApply|applyconfirm/i.test(location.href)) {
+        huntLog('OK', 'Applied ✓ via URL', { job_idx: idx + 1, job_total: queue.length });
         await huntAdvance(await getHunt(), [...applied, location.href]);
         return;
       }
-      // If the modal closed and nothing submitted, re-check every 5s
       if (waited % 5000 === 0 && !findModal()) {
-        // Modal gone with no submit — probably dismissed or one-click applied
-        const h2 = await getHunt();
-        await huntAdvance(h2, applied);
+        huntLog('WAIT', `Modal gone without submit at ${waited / 1000}s — advancing`, { job_idx: idx + 1, job_total: queue.length });
+        await huntAdvance(await getHunt(), applied);
         return;
       }
+      if (waited % 10000 === 0) {
+        huntLog('WAIT', `Still waiting… ${waited / 1000}s elapsed`, { job_idx: idx + 1, job_total: queue.length });
+      }
     }
+    huntLog('ERR', 'Timeout 60s — form did not submit', { job_idx: idx + 1, job_total: queue.length });
     renderPanel(`Hunt ${idx + 1}/${queue.length}: timeout — moving on`);
     await sleep(800);
     await huntAdvance(await getHunt(), applied);
@@ -681,10 +734,13 @@
     const nextIdx = (h.idx || 0) + 1;
     const queue   = h.queue || [];
     if (nextIdx >= queue.length) {
+      huntLog('OK', `Hunt complete! Applied to ${applied.length}/${queue.length} jobs`);
       await putHunt({ active: false, applied, phase: 'done' });
       initPanel(); renderPanel(`Hunt complete! Applied to ${applied.length} jobs.`);
       return;
     }
+    const nextTitle = titleFromUrl(queue[nextIdx]);
+    huntLog('INFO', `Next → job ${nextIdx + 1}/${queue.length}: ${nextTitle}`);
     await putHunt({ idx: nextIdx, applied, phase: 'apply', submitted: false });
     S.submitted = false;
     await sleep(1000);
@@ -693,14 +749,16 @@
 
   async function startHunt() {
     await chrome.storage.local.set({
-      nfHunt: { active: true, queue: [], idx: 0, applied: [], phase: 'search' }
+      nfHunt: { active: true, queue: [], idx: 0, applied: [], phase: 'search', searchUrlIdx: 0 }
     });
+    huntLog('OK', `Hunt started — ${HUNT_SEARCH_URLS.length} search URLs, up to ${HUNT_MAX_JOBS} jobs`);
     initPanel(); renderPanel('Hunt: navigating to job search…');
     await sleep(500);
-    location.href = HUNT_SEARCH_URL;
+    location.href = HUNT_SEARCH_URLS[0];
   }
 
   async function stopHunt() {
+    huntLog('INFO', 'Hunt stopped by user');
     await putHunt({ active: false });
     initPanel(); renderPanel('Hunt stopped.');
   }

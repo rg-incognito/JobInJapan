@@ -19,6 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+# ANSI colours for hunt log terminal output
+_ANSI = {'INFO': '\033[0m', 'OK': '\033[32m', 'SKIP': '\033[33m',
+         'ERR': '\033[31m', 'Q': '\033[36m', 'WAIT': '\033[90m'}
+_RESET = '\033[0m'
+
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8765
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
@@ -320,11 +325,26 @@ def mark_applied(body):
     return True
 
 
+def hunt_log(body):
+    level = body.get('level', 'INFO')
+    msg   = body.get('msg', '')
+    idx   = body.get('job_idx')
+    total = body.get('job_total')
+    title = body.get('job_title', '')
+    ts    = time.strftime('%H:%M:%S')
+    color = _ANSI.get(level, _ANSI['INFO'])
+    prefix = f'[Hunt {idx}/{total}]' if (idx is not None and total) else '[Hunt]'
+    tpart  = f' "{title}"' if title else ''
+    print(f'{color}{ts} {prefix}{tpart} {msg}{_RESET}', flush=True)
+
+
 class H(BaseHTTPRequestHandler):
     def _guard(self):
         origin = self.headers.get("Origin", "")
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:          # DNS-rebinding guard
             return False
+        if self.path.startswith("/hunt_log"):                           # log-only: no data returned
+            return True
         if origin and not origin.startswith("chrome-extension://"):  # web pages may not read profile
             return False
         return True
@@ -361,6 +381,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"learned": save_learned(body)})
             if self.path.startswith("/applied"):
                 return self._send(200, {"applied": mark_applied(body)})
+            if self.path.startswith("/hunt_log"):
+                hunt_log(body)
+                return self._send(200, {"ok": True})
         except Exception as e:  # keep the server alive, report the error to the extension
             return self._send(500, {"error": repr(e)})
         self._send(404, {"error": "not found"})
