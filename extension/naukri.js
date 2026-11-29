@@ -328,12 +328,15 @@
     if (byClass.length) return byClass;
 
     // Fallback: cursor:pointer leaf elements with short text — catches Naukri's
-    // Yes/No/Skip spans that don't use chip class names
+    // Yes/No/Skip spans that don't use chip class names.
+    // Exclude bare action words (Save/Submit/Cancel/…) which are not answer options.
+    const ACTION_WORD_RX = /^(save|submit|cancel|back|apply(\s+now)?|close|done|finish|confirm|update|send|edit|clear)$/i;
     return [...modal.querySelectorAll('span,a,li,div,p')]
       .filter(el => {
         if (!isVis(el)) return false;
         const t = (el.textContent || '').trim();
         if (!t || t.length > 60) return false;
+        if (ACTION_WORD_RX.test(t)) return false; // skip action buttons
         if (el.children.length > 1) return false; // skip containers
         return window.getComputedStyle(el).cursor === 'pointer';
       });
@@ -374,7 +377,7 @@
 
     const inp      = findChatInput(modal);
     const chips    = findChips(modal);
-    const hasInp   = !!(inp?.offsetParent && !inp.disabled && !inp.readOnly);
+    const hasInp   = !!(inp && isVis(inp) && !inp.disabled && !inp.readOnly); // isVis handles position:fixed drawers
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
@@ -443,12 +446,19 @@
           huntLog('WAIT', `Q: ${qText.slice(0, 55)} → auto-skipped (only "Skip" chips)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
           S.running = false; return;
         }
-        // Chips present but no pattern matched — wait for Rohit; add to answeredQs to prevent infinite retry
-        status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
-        huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-        S.answeredQs.add(qKey);
-        S.needs++;
-        S.running = false; return;
+        // Chips present but no match — if there's also a text input, fall through to fill it
+        if (hasInp) {
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → chips(${chips.length}) no match, trying text input`,
+            { job_idx: S.huntIdx, job_total: S.huntTotal });
+        } else {
+          // No text input either — wait for Rohit
+          status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
+            { job_idx: S.huntIdx, job_total: S.huntTotal });
+          S.answeredQs.add(qKey);
+          S.needs++;
+          S.running = false; return;
+        }
       }
 
       // Fill text / number input
