@@ -399,9 +399,18 @@
             S.running = false; return;
           }
         }
-        // Chips present but no pattern matched — wait for Rohit
+        // If every chip says "skip this question", click it to advance rather than stalling
+        const skipChip = chips.find(c => /skip\s+(this\s+)?(question|step)/i.test(c.textContent));
+        if (skipChip && chips.every(c => /skip/i.test(c.textContent))) {
+          skipChip.click();
+          S.answeredQs.add(qKey);
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → auto-skipped (only "Skip" chips)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          S.running = false; return;
+        }
+        // Chips present but no pattern matched — wait for Rohit; add to answeredQs to prevent infinite retry
         status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
         huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+        S.answeredQs.add(qKey);
         S.needs++;
         S.running = false; return;
       }
@@ -679,9 +688,17 @@
     await putHunt({ currentJob: location.href });
     await loadCtx();
 
-    const applyBtn = document.querySelector(
-      'button#apply-button, button[class*="apply-button"], button[class*="applyButton"]'
+    // Try specific selectors (button or anchor), then fall back to text match
+    let applyBtn = document.querySelector(
+      'button#apply-button, button[class*="apply-button"], button[class*="applyButton"],' +
+      'a#apply-button, a[class*="apply-button"], a[class*="applyButton"]'
     );
+    if (!applyBtn) {
+      applyBtn = [...document.querySelectorAll('button,a')]
+        .filter(el => isVis(el))
+        .find(el => /^(easy\s+)?apply(\s+now)?$/i.test(el.textContent.trim())
+                 && !/company|employer|external/i.test(el.textContent));
+    }
     if (!applyBtn) {
       huntLog('WAIT', 'No Apply button found — skipping', { job_idx: idx + 1, job_total: queue.length });
       renderPanel(`Hunt ${idx + 1}/${queue.length}: no Apply btn`);
@@ -719,7 +736,7 @@
         await huntAdvance(await getHunt(), applied);
         return;
       }
-      if (waited % 10000 === 0) {
+      if (waited % 10000 === 0 && waited < 60000) {
         huntLog('WAIT', `Still waiting… ${waited / 1000}s elapsed`, { job_idx: idx + 1, job_total: queue.length });
       }
     }
