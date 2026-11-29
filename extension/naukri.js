@@ -362,6 +362,25 @@
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
+      // Log what IS visible so we can debug what the chatbot is showing
+      const visBtns = [...modal.querySelectorAll('button,[role=button]')]
+        .filter(b => isVis(b)).map(b => b.textContent.trim().slice(0, 25));
+      const previewText = (modal.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      huntLog('WAIT', `No input/chips. Btns:[${visBtns.join('|')}] "${previewText}"`,
+        { job_idx: S.huntIdx, job_total: S.huntTotal });
+
+      // Welcome / "Let's start" screen — click the proceed button
+      const startBtn = [...modal.querySelectorAll('button,[role=button]')]
+        .filter(b => isVis(b))
+        .find(b => /^(let'?s\s+)?(start|begin|continue|next|proceed|go)(\s+now)?$|^ok$/i
+          .test(b.textContent.trim()));
+      if (startBtn) {
+        startBtn.click();
+        huntLog('INFO', `Clicked start: "${startBtn.textContent.trim()}"`,
+          { job_idx: S.huntIdx, job_total: S.huntTotal });
+        S.running = false; return;
+      }
+
       // No more Q&A — if 0 needs, look for the final submit button
       if (!S.submitted && S.needs === 0 && S.filled > 0) {
         const finalBtn = [...modal.querySelectorAll('button,[role=button]')]
@@ -371,6 +390,7 @@
           S.submitted = true;
           await sleep(800);
           status('Submitting application…');
+          huntLog('OK', 'Clicking final submit button', { job_idx: S.huntIdx, job_total: S.huntTotal });
           finalBtn.click();
           await sleep(1500);
           status('Application submitted ✓');
@@ -522,22 +542,47 @@
   // ── Main entry ──────────────────────────────────────────────────────────
   async function detectAndFill(force = false) {
     const modal = findModal();
-    if (!modal) return;
+    if (!modal) {
+      if (force) huntLog('WAIT', 'detectAndFill: no modal found yet', { job_idx: S.huntIdx, job_total: S.huntTotal });
+      return;
+    }
     if (!force && modal === S.modalEl) return;
     S.modalEl = modal;
     S.filled = 0; S.needs = 0;
+
+    const cls = (modal.className || '').slice(0, 60);
+    const isChat = isChatbot(modal);
+    huntLog('INFO', `Modal found: "${cls}" isChatbot=${isChat}`, { job_idx: S.huntIdx, job_total: S.huntTotal });
 
     await loadCtx();
     initPanel();
     renderPanel('Detecting…');
 
-    if (isChatbot(modal)) {
+    if (isChat) {
       status('Chatbot flow — filling…');
       startChatObs(modal);
     } else {
       status('Form detected — filling…');
       const r = await fillQuickForm(modal);
-      status(`Done: ${r.filled} filled, ${r.needs} need attention`);
+      huntLog('INFO', `Quick-form done: filled=${r.filled} needs=${r.needs}`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+      if (r.needs === 0 && r.filled > 0 && !S.submitted) {
+        // Quick form fully filled — find and click Submit
+        await sleep(600);
+        const submitBtn = [...modal.querySelectorAll('button,[role=button]')]
+          .filter(b => isVis(b))
+          .find(b => /submit\s*(application)?|^apply(\s+now)?$|confirm\s*application|^save\s*&?\s*submit|^save\s*application/i.test(b.textContent.trim()));
+        if (submitBtn) {
+          S.submitted = true;
+          submitBtn.click();
+          huntLog('OK', 'Quick-form submit clicked', { job_idx: S.huntIdx, job_total: S.huntTotal });
+          status('Application submitted ✓');
+        } else {
+          huntLog('WAIT', 'Quick-form filled but no submit button found', { job_idx: S.huntIdx, job_total: S.huntTotal });
+          status(`Done: ${r.filled} filled, ${r.needs} need attention`);
+        }
+      } else {
+        status(`Done: ${r.filled} filled, ${r.needs} need attention`);
+      }
     }
   }
 
