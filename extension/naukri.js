@@ -674,8 +674,10 @@
     initPanel(); renderPanel(`Hunt ${idx + 1}/${queue.length}: ${title.slice(0, 42)}`);
 
     // External apply — open company site, advance immediately
-    const extBtn = [...document.querySelectorAll('a,button')]
-      .find(b => /apply on company website|apply on employer/i.test(b.textContent));
+    // Matches "Apply on company site/website", "Apply on employer", "Apply on Accenture.com", etc.
+    const extBtn = document.querySelector('#company-site-button')
+      || [...document.querySelectorAll('a,button')]
+           .find(b => /\bapply on\b/i.test(b.textContent));
     if (extBtn) {
       huntLog('INFO', 'External — opening company site', { job_idx: idx + 1, job_total: queue.length });
       renderPanel(`Hunt ${idx + 1}/${queue.length}: external — opening…`);
