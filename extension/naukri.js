@@ -392,11 +392,9 @@
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
-      // Log all short non-hidden leaf text in the modal DOM (includes below-fold elements)
-      const domLeafs = [...modal.querySelectorAll('*')]
-        .filter(el => inDom(el) && !el.children.length)
-        .map(el => el.textContent.trim()).filter(t => t && t.length < 50);
-      huntLog('WAIT', `No input/chips. Leaves:[${domLeafs.slice(0, 10).join(' | ')}]`,
+      // Dump first 800 chars of modal HTML so we can see the actual DOM structure
+      const htmlSnip = (modal.innerHTML || '').replace(/\s+/g, ' ').trim().slice(0, 800);
+      huntLog('WAIT', `No input/chips. HTML: ${htmlSnip}`,
         { job_idx: S.huntIdx, job_total: S.huntTotal });
 
       // Welcome / "Let's start" screen — search ALL non-hidden elements (not just viewport)
@@ -417,10 +415,22 @@
         return;
       }
 
-      // Enter key fallback — some welcome screens advance on keypress
-      if (/thank\s+you\s+for\s+showing\s+interest|kindly\s+answer\s+all/i.test(modal.textContent || '')) {
+      // Workaround: click the bottom-most visible element in the modal body —
+      // Naukri's welcome screen often advances on any click in the content area
+      const isWelcome = /thank\s+you\s+for\s+showing\s+interest|kindly\s+answer\s+all/i.test(modal.textContent || '');
+      if (isWelcome) {
+        // Try Enter first
         modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
-        huntLog('INFO', 'Welcome screen: dispatched Enter', { job_idx: S.huntIdx, job_total: S.huntTotal });
+        await sleep(300);
+        // Then click the scrollable content area of the drawer
+        const body = modal.querySelector('[class*="body"],[class*="content"],[class*="chat"],[class*="scroll"]') || modal;
+        const rect = body.getBoundingClientRect();
+        body.dispatchEvent(new MouseEvent('click', {
+          bubbles: true, cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + Math.min(rect.height - 20, rect.height * 0.8),
+        }));
+        huntLog('INFO', 'Welcome screen: clicked body area', { job_idx: S.huntIdx, job_total: S.huntTotal });
         return;
       }
 
