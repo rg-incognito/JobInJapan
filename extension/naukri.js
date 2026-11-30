@@ -370,10 +370,21 @@
     return '';
   }
 
+  // Helper: is el in the DOM and not display:none / visibility:hidden?
+  function inDom(el) {
+    if (!el) return false;
+    const s = window.getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden';
+  }
+
   async function fillChatbotStep(modal) {
     if (S.running) return;
     S.running = true;
+    try {
     await sleep(500);
+
+    // Scroll modal to bottom so elements below the fold become detectable
+    modal.scrollTop = modal.scrollHeight;
 
     const inp      = findChatInput(modal);
     const chips    = findChips(modal);
@@ -381,24 +392,36 @@
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
-      // Log all short visible leaf text so we know what CTA is present
-      const visLeafs = [...modal.querySelectorAll('*')]
-        .filter(el => isVis(el) && !el.children.length)
+      // Log all short non-hidden leaf text in the modal DOM (includes below-fold elements)
+      const domLeafs = [...modal.querySelectorAll('*')]
+        .filter(el => inDom(el) && !el.children.length)
         .map(el => el.textContent.trim()).filter(t => t && t.length < 50);
-      huntLog('WAIT', `No input/chips. Leaves:[${visLeafs.slice(0, 8).join(' | ')}]`,
+      huntLog('WAIT', `No input/chips. Leaves:[${domLeafs.slice(0, 10).join(' | ')}]`,
         { job_idx: S.huntIdx, job_total: S.huntTotal });
 
-      // Welcome / "Let's start" screen — search ALL visible elements for a proceed CTA
-      // (not just <button> — Naukri's start button can be a span/div/a)
-      const startBtn = [...modal.querySelectorAll('*')]
-        .filter(el => isVis(el))
-        .find(el => /^(let'?s\s+)?(start|begin|continue|next|proceed|go)(\s+now)?$|^ok$|^sure$|^got\s+it$/i
-          .test((el.textContent || '').trim()));
-      if (startBtn) {
-        startBtn.click();
-        huntLog('INFO', `Clicked welcome start: "${startBtn.textContent.trim()}"`,
+      // Welcome / "Let's start" screen — search ALL non-hidden elements (not just viewport)
+      // Naukri's proceed button can be any tag, may be below the fold
+      const CTA_RX = /^(let'?s\s+)?(start|begin|continue|next|proceed|go|okay|sure|understand|great)(\s+now)?$|^ok$|^got\s+it$/i;
+      const welcomeBtn = [...modal.querySelectorAll('*')]
+        .find(el => {
+          if (!inDom(el)) return false;
+          const t = (el.textContent || '').trim();
+          return CTA_RX.test(t);
+        });
+      if (welcomeBtn) {
+        welcomeBtn.scrollIntoView({ block: 'nearest' });
+        await sleep(200);
+        welcomeBtn.click();
+        huntLog('INFO', `Clicked welcome: "${welcomeBtn.textContent.trim()}"`,
           { job_idx: S.huntIdx, job_total: S.huntTotal });
-        S.running = false; return;
+        return;
+      }
+
+      // Enter key fallback — some welcome screens advance on keypress
+      if (/thank\s+you\s+for\s+showing\s+interest|kindly\s+answer\s+all/i.test(modal.textContent || '')) {
+        modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+        huntLog('INFO', 'Welcome screen: dispatched Enter', { job_idx: S.huntIdx, job_total: S.huntTotal });
+        return;
       }
 
       // No more Q&A — if 0 needs, look for the final submit button
@@ -416,9 +439,9 @@
           status('Application submitted ✓');
         }
       }
-      S.running = false; return;
+      return;
     }   // bot thinking / transitioning
-    if (hasInp && inp.value.trim()) { S.running = false; return; } // already typed
+    if (hasInp && inp.value.trim()) { return; } // already typed
     try {
       const qText = getLastBotMessage(modal);
       const qKey  = qText.slice(0, 80);
@@ -493,7 +516,7 @@
         huntLog('Q', `Q: ${qText.slice(0, 55)} → "${val}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
       }
     } catch (e) { console.warn('[NaukriFill chatbot]', e); }
-    S.running = false;
+    } finally { S.running = false; }
   }
 
   function startChatObs(modal) {
