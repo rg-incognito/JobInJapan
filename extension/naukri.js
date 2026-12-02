@@ -195,8 +195,13 @@
   // ── React-compatible input setter ──────────────────────────────────────
   function setVal(el, val) {
     if (el.contentEditable === 'true') {
-      // Naukri chatbot uses a contenteditable div, not an <input>
-      el.textContent = val;
+      el.focus();
+      // Use execCommand so the browser treats this as a real user edit,
+      // which triggers Naukri's React input handler and enables the Save button.
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, val);
+      // Fallback: set textContent directly if execCommand didn't work
+      if (!el.textContent.trim()) el.textContent = val;
       el.dispatchEvent(new Event('input',  { bubbles: true, composed: true }));
       el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
       return;
@@ -662,9 +667,12 @@
         inp.focus();
         await sleep(100);
         setVal(inp, val);
-        await sleep(300);
+        await sleep(400);
 
-        const btn = findSendBtn(modal);
+        // Try enabled Save first; then click .sendMsg directly even if parent still carries
+        // the CSS .disabled class (the inner div is always clickable in Naukri's chatbot).
+        const btn = findSendBtn(modal)
+          || modal.querySelector('.sendMsg, [class*="sendMsg"]');
         if (btn) {
           btn.click();
         } else {
