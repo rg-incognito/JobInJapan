@@ -132,6 +132,10 @@
     if (/(work|employment).{0,20}(permit|authorization|visa|eligib)/i.test(t))
       return { key: 'work_perm', value: 'Indian Citizen', pickRxs: [/indian\s*citizen/i, /^yes/i] };
 
+    // ── Resume upload prompt — skip it, resume is uploaded elsewhere ──
+    if (/upload.{0,25}(your\s+)?resume|attach.{0,25}resume|resume.{0,25}upload|update.{0,25}resume/i.test(t))
+      return { key: 'resume_skip', value: "I'll do it later", pickRxs: [/later|skip|maybe|no\s+thanks|not\s+now/i] };
+
     // ── Cover note ──
     if (/cover.{0,10}(note|letter)|why.{0,20}(apply|interested|this\s+role)|tell\s+us.{0,20}(yourself|about\s+you)/i.test(t)) {
       const note = `I am a Software Engineer with ${yr} years of experience in Java, Spring Boot, Python, and AI/LLM development. `
@@ -466,6 +470,18 @@
       if (!qText || S.answeredQs.has(qKey)) { S.running = false; return; }
 
       const m = matchQ(qText);
+
+      // No question matched but chips present — try skip/later chip to avoid stalling
+      if (hasChips && !m) {
+        const skipLater = chips.find(c => /later|skip|maybe|no\s+thanks|not\s+now/i.test(c.textContent.trim()));
+        if (skipLater) {
+          skipLater.click();
+          S.answeredQs.add(qKey);
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no rule, clicked skip/later`,
+            { job_idx: S.huntIdx, job_total: S.huntTotal });
+          return;
+        }
+      }
 
       // Try chips first (MCQ)
       if (hasChips && m?.pickRxs?.length) {
