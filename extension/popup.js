@@ -9,6 +9,17 @@ chrome.runtime.sendMessage({ type: "health" }, (r) => {
 chrome.storage.local.get({ auto: true }, ({ auto }) => ($("auto").checked = auto));
 $("auto").addEventListener("change", (e) => chrome.storage.local.set({ auto: e.target.checked }));
 
+chrome.storage.local.get({ years_exp: 3.5 }, ({ years_exp }) => ($("yrsexp").value = years_exp));
+$("yrsexp").addEventListener("change", (e) => {
+  const v = parseFloat(e.target.value);
+  if (isNaN(v) || v < 0) return;
+  chrome.storage.local.set({ years_exp: v }, () => {
+    const s = $("yrs-saved");
+    s.classList.add("show");
+    setTimeout(() => s.classList.remove("show"), 1500);
+  });
+});
+
 async function inTab(command) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const isNaukri = tab.url && tab.url.includes("naukri.com");

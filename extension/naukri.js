@@ -14,7 +14,11 @@
     filled: 0, needs: 0, lastQ: '', answeredQs: new Set(),
     chatObs: null, modalEl: null, pageTimer: null, submitted: false,
     huntIdx: 0, huntTotal: 0,
+    yearsExp: 3.5,  // overridden from chrome.storage on load
   };
+
+  // Load user-configurable settings from storage
+  chrome.storage.local.get({ years_exp: 3.5 }, ({ years_exp }) => { S.yearsExp = years_exp; });
 
   const sleep  = ms => new Promise(r => setTimeout(r, ms));
   const norm   = s  => (s || '').replace(/[\s*✱]+/g, ' ').trim();
@@ -43,7 +47,7 @@
     const ctc = p.current_ctc_lpa || String(p.current_ctc_inr_lpa?.fixed || 12);
     const exp = p.expected_ctc_lpa || '24';
     const nd  = p.notice_period_days || 60;
-    const yr  = p.years_experience || 3.5;
+    const yr  = p.years_experience || S.yearsExp;
 
     // ── CTC — current (must precede generic salary check) ──
     if (/current.{0,30}(ctc|salary|package)\b|fixed.{0,10}(ctc|salary)|present.{0,20}(ctc|salary)|last\s+drawn/i.test(t)
