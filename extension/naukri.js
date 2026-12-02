@@ -132,6 +132,32 @@
     if (/(work|employment).{0,20}(permit|authorization|visa|eligib)/i.test(t))
       return { key: 'work_perm', value: 'Indian Citizen', pickRxs: [/indian\s*citizen/i, /^yes/i] };
 
+    // ── Last working date ──
+    if (/last\s+working\s+(day|date)|mention\s+your\s+last\s+working/i.test(t)) {
+      const daysFromNow = nd || 60;
+      const d = new Date(); d.setDate(d.getDate() + daysFromNow);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return { key: 'last_working_day', value: `${dd}-${mm}-${yyyy}` };
+    }
+
+    // ── Product-based organisation ──
+    if (/product.{0,20}(based|company|organisation|organization|firm|org)/i.test(t))
+      return { key: 'product_based', value: 'Yes', pickRxs: [/^yes/i, /product/i] };
+
+    // ── Provident Fund ──
+    if (/\bpf\b.*career|\bpf\b.*entire|provident\s+fund|pf\s+for\s+(your|entire|whole)/i.test(t))
+      return { key: 'pf', value: 'Yes', pickRxs: [/^yes/i] };
+
+    // ── Interview availability ──
+    if (/available.{0,30}interview|interview.{0,30}available|f2f|face.{0,10}face/i.test(t))
+      return { key: 'interview', value: 'Yes', pickRxs: [/^yes/i] };
+
+    // ── Skill-specific experience for ANY technology (fallback for unknown techs) ──
+    if (/how\s+many\s+years?.{0,25}experience.{0,30}in\s+\w|experience.{0,15}in\s+\w.{0,30}\?/i.test(t))
+      return { key: 'skill_exp', value: '0', pickRxs: [/no.{0,5}exp/i, /^0$/, /<\s*2\s*(years?|yrs?)?/i, /^0.{0,5}1\s*year/i] };
+
     // ── Resume upload prompt — skip it, resume is uploaded elsewhere ──
     if (/upload.{0,25}(your\s+)?resume|attach.{0,25}resume|resume.{0,25}upload|update.{0,25}resume/i.test(t))
       return { key: 'resume_skip', value: "I'll do it later", pickRxs: [/later|skip|maybe|no\s+thanks|not\s+now/i] };
@@ -339,6 +365,19 @@
   }
 
   function findChips(modal) {
+    // Naukri-specific selectors first — most reliable
+    // label.ssrc__label = radio-style Yes/No, city, experience range (needs Save after click)
+    // label.mcc__label  = multi-checkbox location (needs Save after click)
+    // div.chatbot_Chip  = action chips like "I'll do it later" (direct submit, no Save)
+    const naukriChips = [...modal.querySelectorAll(
+      'label.ssrc__label, label.mcc__label, div.chatbot_Chip, [class*="chipItem"]'
+    )].filter(el => {
+      if (!isVis(el)) return false;
+      const t = (el.textContent || '').trim();
+      return t.length > 0 && t.length < 100;
+    });
+    if (naukriChips.length) return naukriChips;
+
     const byClass = [...modal.querySelectorAll(
       '[class*="chip"],[class*="Chip"],[class*="option-btn"],[class*="optionBtn"],' +
       '[class*="quick-reply"],[class*="quickReply"],[class*="quick_reply"],' +
@@ -351,19 +390,26 @@
     });
     if (byClass.length) return byClass;
 
-    // Fallback: cursor:pointer leaf elements with short text — catches Naukri's
-    // Yes/No/Skip spans that don't use chip class names.
-    // Exclude bare action words (Save/Submit/Cancel/…) which are not answer options.
+    // Fallback: cursor:pointer leaf elements with short text
     const ACTION_WORD_RX = /^(save|submit|cancel|back|apply(\s+now)?|close|done|finish|confirm|update|send|edit|clear)$/i;
-    return [...modal.querySelectorAll('span,a,li,div,p')]
+    return [...modal.querySelectorAll('span,a,li,div,p,label')]
       .filter(el => {
         if (!isVis(el)) return false;
         const t = (el.textContent || '').trim();
         if (!t || t.length > 60) return false;
-        if (ACTION_WORD_RX.test(t)) return false; // skip action buttons
-        if (el.children.length > 1) return false; // skip containers
+        if (ACTION_WORD_RX.test(t)) return false;
+        if (el.children.length > 1) return false;
         return window.getComputedStyle(el).cursor === 'pointer';
       });
+  }
+
+  // After clicking a chip, check if a Save button became enabled (ssrc/mcc radio-style).
+  // chatbot_Chip divs self-submit; ssrc/mcc labels require a Save click.
+  async function clickChipAndSave(modal, chip) {
+    chip.click();
+    await sleep(400);
+    const save = findSendBtn(modal);
+    if (save) { await sleep(100); save.click(); }
   }
 
   function getLastBotMessage(modal) {
@@ -408,7 +454,18 @@
     await sleep(500);
 
     // Scroll modal to bottom so elements below the fold become detectable
-    modal.scrollTop = modal.scrollHeight;
+    const msgContainer = modal.querySelector('[class*="MessageContainer"],[class*="messageContainer"]') || modal;
+    msgContainer.scrollTop = msgContainer.scrollHeight;
+
+    // ── Completion check (runs first, before anything else) ─────────────
+    if (!S.submitted && /thank\s+you\s+for\s+your\s+(responses?|time)|your\s+(application|responses?)\s+(has\s+been\s+)?(submitted|received|sent)|successfully\s+applied/i
+        .test(modal.textContent || '')) {
+      S.submitted = true;
+      huntLog('OK', 'Chatbot done — "Thank you for your responses" detected',
+        { job_idx: S.huntIdx, job_total: S.huntTotal });
+      status('Application submitted ✓');
+      return;
+    }
 
     const inp      = findChatInput(modal);
     const chips    = findChips(modal);
@@ -428,18 +485,6 @@
       }).catch(() => {});
       huntLog('WAIT', `No input/chips — saving HTML to data/logs/`,
         { job_idx: S.huntIdx, job_total: S.huntTotal });
-
-      // ── Completion detector ───────────────────────────────────────────────
-      // Naukri says "Thank you for your responses." when all Q&A is done.
-      // There is no submit button — the drawer just closes. Mark as submitted.
-      if (!S.submitted && /thank\s+you\s+for\s+your\s+(responses?|time)|your\s+(application|responses?)\s+(has\s+been\s+)?(submitted|received|sent)|successfully\s+applied/i
-          .test(modal.textContent || '')) {
-        S.submitted = true;
-        huntLog('OK', 'Chatbot done — "Thank you for your responses" detected',
-          { job_idx: S.huntIdx, job_total: S.huntTotal });
-        status('Application submitted ✓');
-        return;
-      }
 
       // Welcome / "Let's start" screen — search ALL non-hidden elements (not just viewport)
       // Naukri's proceed button can be any tag, may be below the fold
@@ -503,51 +548,66 @@
 
       const m = matchQ(qText);
 
-      // No question matched but chips present — try skip/later chip to avoid stalling
-      if (hasChips && !m) {
-        const skipLater = chips.find(c => /later|skip|maybe|no\s+thanks|not\s+now/i.test(c.textContent.trim()));
-        if (skipLater) {
-          skipLater.click();
+      // Try chips first (MCQ) — includes label.ssrc__label, label.mcc__label, div.chatbot_Chip
+      if (hasChips) {
+        // If only "Skip this question" chips exist, click to advance
+        const skipOnly = chips.find(c => /skip\s+(this\s+)?(question|step)/i.test(c.textContent));
+        if (skipOnly && chips.every(c => /skip/i.test(c.textContent))) {
+          await clickChipAndSave(modal, skipOnly);
           S.answeredQs.add(qKey);
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no rule, clicked skip/later`,
-            { job_idx: S.huntIdx, job_total: S.huntTotal });
-          return;
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → auto-skipped`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          S.running = false; return;
         }
-      }
 
-      // Try chips first (MCQ)
-      if (hasChips && m?.pickRxs?.length) {
-        for (const chip of chips) {
-          if (m.pickRxs.some(rx => rx.test(low(chip.textContent.trim())))) {
+        if (m?.pickRxs?.length) {
+          for (const chip of chips) {
+            if (m.pickRxs.some(rx => rx.test(low(chip.textContent.trim())))) {
+              await sleep(200);
+              await clickChipAndSave(modal, chip);
+              S.answeredQs.add(qKey);
+              S.filled++;
+              status(`✓ ${m.key}: ${norm(chip.textContent)}`);
+              huntLog('Q', `Q: ${qText.slice(0, 55)} → chip "${norm(chip.textContent)}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+              S.running = false; return;
+            }
+          }
+          // pickRxs didn't match any chip — fall through to try text input if available
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → chips no pickRx match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
+            { job_idx: S.huntIdx, job_total: S.huntTotal });
+        }
+
+        // No rule matched (m null) or no pickRx match — smart defaults from available chips
+        if (!m || !hasInp) {
+          const skipLater = chips.find(c => /later|skip|maybe|no\s+thanks|not\s+now/i.test(c.textContent.trim()));
+          const yesChip   = chips.find(c => /^yes$/i.test(c.textContent.trim()));
+          const noExpChip = chips.find(c => /no.{0,5}exp/i.test(c.textContent.trim()));
+          const toClick   = skipLater || yesChip || noExpChip;
+          if (toClick) {
             await sleep(200);
-            chip.click();
+            await clickChipAndSave(modal, toClick);
             S.answeredQs.add(qKey);
-            S.filled++;
-            status(`✓ ${m.key}: ${norm(chip.textContent)}`);
-            huntLog('Q', `Q: ${qText.slice(0, 55)} → chip "${norm(chip.textContent)}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no rule, smart default "${norm(toClick.textContent)}"`,
+              { job_idx: S.huntIdx, job_total: S.huntTotal });
             S.running = false; return;
           }
-        }
-        // If every chip says "skip this question", click it to advance rather than stalling
-        const skipChip = chips.find(c => /skip\s+(this\s+)?(question|step)/i.test(c.textContent));
-        if (skipChip && chips.every(c => /skip/i.test(c.textContent))) {
-          skipChip.click();
-          S.answeredQs.add(qKey);
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → auto-skipped (only "Skip" chips)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-          S.running = false; return;
-        }
-        // Chips present but no match — if there's also a text input, fall through to fill it
-        if (hasInp) {
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → chips(${chips.length}) no match, trying text input`,
-            { job_idx: S.huntIdx, job_total: S.huntTotal });
-        } else {
-          // No text input either — wait for Rohit
-          status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
-            { job_idx: S.huntIdx, job_total: S.huntTotal });
-          S.answeredQs.add(qKey);
-          S.needs++;
-          S.running = false; return;
+          // Last resort: pick first ssrc/mcc label
+          const firstLabel = chips.find(c => c.tagName === 'LABEL');
+          if (firstLabel) {
+            await sleep(200);
+            await clickChipAndSave(modal, firstLabel);
+            S.answeredQs.add(qKey);
+            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no rule, first option "${norm(firstLabel.textContent)}"`,
+              { job_idx: S.huntIdx, job_total: S.huntTotal });
+            S.running = false; return;
+          }
+          // Genuinely stuck — flag for Rohit
+          if (!hasInp) {
+            status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
+            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
+              { job_idx: S.huntIdx, job_total: S.huntTotal });
+            S.answeredQs.add(qKey); S.needs++;
+            S.running = false; return;
+          }
         }
       }
 
