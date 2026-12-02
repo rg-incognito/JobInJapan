@@ -573,7 +573,8 @@
       }
       return;
     }   // bot thinking / transitioning
-    if (hasInp && inp.value.trim()) { return; } // already typed
+    const inpVal = inp?.contentEditable === 'true' ? (inp?.textContent || '').trim() : (inp?.value || '').trim();
+    if (hasInp && inpVal) { return; } // already typed — don't overwrite
     try {
       const qText = getLastBotMessage(modal);
       const qKey  = qText.slice(0, 80);
