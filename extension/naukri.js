@@ -154,6 +154,13 @@
 
   // ── React-compatible input setter ──────────────────────────────────────
   function setVal(el, val) {
+    if (el.contentEditable === 'true') {
+      // Naukri chatbot uses a contenteditable div, not an <input>
+      el.textContent = val;
+      el.dispatchEvent(new Event('input',  { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      return;
+    }
     const proto  = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
     if (setter) setter.call(el, val); else el.value = val;
@@ -292,6 +299,12 @@
   // The chatbot signals it is waiting by showing a visible, enabled input or option chips.
 
   function findChatInput(modal) {
+    // Naukri uses a contenteditable div, not an <input> — check it first
+    const ce = modal.querySelector('[contenteditable="true"]');
+    if (ce) {
+      const wrap = ce.closest('[class*="SendMessage"],[class*="sendMessage"],[class*="InputBox"],[class*="inputBox"]');
+      if (!wrap || !wrap.classList.contains('d-none')) return ce;
+    }
     return modal.querySelector(
       'input.chatbot_Input,input[class*="chatInput"],input[class*="chat-input"],' +
       'input[class*="chatbot-input"],input[class*="chatbot_input"],' +
@@ -303,6 +316,13 @@
   }
 
   function findSendBtn(modal) {
+    // Naukri's send button is a div.sendMsg (not a <button>)
+    const sendDiv = modal.querySelector('.sendMsg, [class*="sendMsg"]');
+    if (sendDiv && isVis(sendDiv) && !sendDiv.closest('.disabled,.send.disabled')) return sendDiv;
+    // Also try the parent if not disabled
+    const sendWrap = modal.querySelector('[class*="sendMsgbtn"],[class*="send-btn"],[class*="sendBtn"]');
+    if (sendWrap && !sendWrap.classList.contains('disabled') && isVis(sendWrap)) return sendWrap;
+
     const all = [...modal.querySelectorAll('button,[role=button]')].filter(b => b.offsetParent);
     for (const b of all) {
       const s = ((b.className || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '') + ' ' + b.textContent).toLowerCase();
@@ -392,7 +412,7 @@
 
     const inp      = findChatInput(modal);
     const chips    = findChips(modal);
-    const hasInp   = !!(inp && isVis(inp) && !inp.disabled && !inp.readOnly); // isVis handles position:fixed drawers
+    const hasInp   = !!(inp && isVis(inp) && (inp.contentEditable === 'true' || (!inp.disabled && !inp.readOnly)));
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
@@ -408,6 +428,18 @@
       }).catch(() => {});
       huntLog('WAIT', `No input/chips — saving HTML to data/logs/`,
         { job_idx: S.huntIdx, job_total: S.huntTotal });
+
+      // ── Completion detector ───────────────────────────────────────────────
+      // Naukri says "Thank you for your responses." when all Q&A is done.
+      // There is no submit button — the drawer just closes. Mark as submitted.
+      if (!S.submitted && /thank\s+you\s+for\s+your\s+(responses?|time)|your\s+(application|responses?)\s+(has\s+been\s+)?(submitted|received|sent)|successfully\s+applied/i
+          .test(modal.textContent || '')) {
+        S.submitted = true;
+        huntLog('OK', 'Chatbot done — "Thank you for your responses" detected',
+          { job_idx: S.huntIdx, job_total: S.huntTotal });
+        status('Application submitted ✓');
+        return;
+      }
 
       // Welcome / "Let's start" screen — search ALL non-hidden elements (not just viewport)
       // Naukri's proceed button can be any tag, may be below the fold
