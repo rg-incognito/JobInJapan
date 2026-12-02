@@ -196,14 +196,15 @@
   function setVal(el, val) {
     if (el.contentEditable === 'true') {
       el.focus();
-      // Use execCommand so the browser treats this as a real user edit,
-      // which triggers Naukri's React input handler and enables the Save button.
-      document.execCommand('selectAll', false, null);
-      document.execCommand('insertText', false, val);
-      // Fallback: set textContent directly if execCommand didn't work
-      if (!el.textContent.trim()) el.textContent = val;
-      el.dispatchEvent(new Event('input',  { bubbles: true, composed: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      // 1. Fire beforeinput — React 17+ intercepts this to track contenteditable state
+      el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertReplacementText', data: val, bubbles: true, cancelable: true }));
+      // 2. execCommand — browser-native insert that React also picks up
+      el.textContent = '';
+      const inserted = document.execCommand('insertText', false, val);
+      // 3. If execCommand silently failed (automated context), set directly
+      if (!inserted || !el.textContent.trim()) el.textContent = val;
+      // 4. Fire input so React re-reads textContent
+      el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: val, bubbles: true, composed: true }));
       return;
     }
     const proto  = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
@@ -667,17 +668,20 @@
         inp.focus();
         await sleep(100);
         setVal(inp, val);
-        await sleep(400);
+        await sleep(500); // wait for React to re-render and remove .disabled
 
-        // Try enabled Save first; then click .sendMsg directly even if parent still carries
-        // the CSS .disabled class (the inner div is always clickable in Naukri's chatbot).
-        const btn = findSendBtn(modal)
-          || modal.querySelector('.sendMsg, [class*="sendMsg"]');
+        // Force-remove .disabled from the parent .send wrapper so the click registers
+        const sendWrap = modal.querySelector('.send, [class*="sendMsgbtn"]');
+        if (sendWrap) sendWrap.classList.remove('disabled');
+
+        const btn = findSendBtn(modal) || modal.querySelector('.sendMsg, [class*="sendMsg"]');
         if (btn) {
           btn.click();
+          huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Save clicked`, { job_idx: S.huntIdx, job_total: S.huntTotal });
         } else {
           inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, composed: true }));
           inp.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', keyCode: 13, bubbles: true }));
+          huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Enter fallback`, { job_idx: S.huntIdx, job_total: S.huntTotal });
         }
 
         S.answeredQs.add(qKey);
