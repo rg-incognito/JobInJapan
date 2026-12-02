@@ -335,7 +335,15 @@ def hunt_log(body):
     color = _ANSI.get(level, _ANSI['INFO'])
     prefix = f'[Hunt {idx}/{total}]' if (idx is not None and total) else '[Hunt]'
     tpart  = f' "{title}"' if title else ''
-    print(f'{color}{ts} {prefix}{tpart} {msg}{_RESET}', flush=True)
+    # Truncate very long messages in terminal but save full HTML to file
+    display_msg = msg[:300] + '…' if len(msg) > 300 else msg
+    print(f'{color}{ts} {prefix}{tpart} {display_msg}{_RESET}', flush=True)
+    if body.get('html'):
+        log_dir = ROOT / 'data' / 'logs'
+        log_dir.mkdir(parents=True, exist_ok=True)
+        fname = log_dir / f'chatbot_debug_{time.strftime("%H%M%S")}.html'
+        fname.write_text(body['html'], encoding='utf-8')
+        print(f'{_ANSI["INFO"]}{ts} {prefix} HTML saved → {fname.name}{_RESET}', flush=True)
 
 
 class H(BaseHTTPRequestHandler):
@@ -343,7 +351,7 @@ class H(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "")
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:          # DNS-rebinding guard
             return False
-        if self.path.startswith("/hunt_log"):                           # log-only: no data returned
+        if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug"):
             return True
         if origin and not origin.startswith("chrome-extension://"):  # web pages may not read profile
             return False
@@ -363,7 +371,7 @@ class H(BaseHTTPRequestHandler):
         """CORS preflight for /hunt_log (called from naukri.com page context)."""
         if not self.headers.get("Host", "") in ALLOWED_HOSTS:
             self.send_response(403); self.end_headers(); return
-        if self.path.startswith("/hunt_log"):
+        if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug"):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
@@ -398,6 +406,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"applied": mark_applied(body)})
             if self.path.startswith("/hunt_log"):
                 hunt_log(body)
+                return self._send(200, {"ok": True}, cors=True)
+            if self.path.startswith("/save_debug"):
+                hunt_log(body)   # also prints truncated msg
                 return self._send(200, {"ok": True}, cors=True)
         except Exception as e:  # keep the server alive, report the error to the extension
             return self._send(500, {"error": repr(e)})

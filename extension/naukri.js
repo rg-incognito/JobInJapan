@@ -392,9 +392,17 @@
     const hasChips = chips.length > 0;
 
     if (!hasInp && !hasChips) {
-      // Dump first 800 chars of modal HTML so we can see the actual DOM structure
-      const htmlSnip = (modal.innerHTML || '').replace(/\s+/g, ' ').trim().slice(0, 800);
-      huntLog('WAIT', `No input/chips. HTML: ${htmlSnip}`,
+      // Save full modal HTML to disk via server so we can inspect the real DOM structure
+      const fullHtml = `<div class="MODAL_DEBUG">${modal.innerHTML}</div>`;
+      fetch('http://127.0.0.1:8765/save_debug', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          level: 'WAIT', msg: 'No input/chips — HTML saved to data/logs/',
+          html: fullHtml, job_idx: S.huntIdx, job_total: S.huntTotal,
+        }),
+      }).catch(() => {});
+      huntLog('WAIT', `No input/chips — saving HTML to data/logs/`,
         { job_idx: S.huntIdx, job_total: S.huntTotal });
 
       // Welcome / "Let's start" screen — search ALL non-hidden elements (not just viewport)
