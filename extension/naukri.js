@@ -43,7 +43,7 @@
     const ctc = p.current_ctc_lpa || String(p.current_ctc_inr_lpa?.fixed || 12);
     const exp = p.expected_ctc_lpa || '24';
     const nd  = p.notice_period_days || 60;
-    const yr  = p.years_experience || 3;
+    const yr  = p.years_experience || 3.5;
 
     // ── CTC — current (must precede generic salary check) ──
     if (/current.{0,30}(ctc|salary|package)\b|fixed.{0,10}(ctc|salary)|present.{0,20}(ctc|salary)|last\s+drawn/i.test(t)
@@ -81,12 +81,12 @@
       /2\+/i,
     ];
     if (TECH_RX.test(t) && /how\s+many\s+years?|years?.{0,30}exp|exp.{0,30}years?|\bin\s+years?\b|years?\s+of\s+exp|\bno\.?\s+of\s+years?\b/i.test(t))
-      return { key: 'tech_exp', value: String(yr), pickRxs: expPickRxs(yr) };
+      return { key: 'tech_exp', value: String(yr), yr, pickRxs: expPickRxs(yr) };
 
     // ── Total experience (not tech-specific) ──
     if (/total.{0,20}(work\s+|professional\s+)?experience|years?.{0,10}of.{0,10}experience|how\s+many\s+years|experience\s+in\s+years/i.test(t)
         && !/\bin\s+(?!years?\b)[a-z][a-z_.+#\-0-9]{1,25}/i.test(t))
-      return { key: 'experience', value: String(yr), pickRxs: expPickRxs(yr) };
+      return { key: 'experience', value: String(yr), yr, pickRxs: expPickRxs(yr) };
 
     // ── Current location / city ──
     if (/(current|present).{0,20}(city|location)|where.{0,20}(based|located|living)|residing\s+in/i.test(t)) {
@@ -165,9 +165,8 @@
       return { key: 'interview', value: 'Yes', pickRxs: [/^yes/i] };
 
     // ── Skill-specific experience for ANY technology (fallback for unknown techs) ──
-    // Uses yr so "2-4 years" is picked for Rohit's 3-year profile; "No experience" is first fallback
     if (/how\s+many\s+years?.{0,25}(experience|exp).{0,30}in\s+\w|experience.{0,15}in\s+\w.{0,30}\?/i.test(t))
-      return { key: 'skill_exp', value: String(yr), pickRxs: [/no.{0,5}exp/i, ...expPickRxs(yr)] };
+      return { key: 'skill_exp', value: String(yr), yr, pickRxs: [/no.{0,5}exp/i, ...expPickRxs(yr)] };
 
     // ── Resume upload prompt — skip it, resume is uploaded elsewhere ──
     if (/upload.{0,25}(your\s+)?resume|attach.{0,25}resume|resume.{0,25}upload|update.{0,25}resume/i.test(t))
@@ -451,6 +450,25 @@
     return '';
   }
 
+  // Pick the chip whose label is a numeric range that yr falls inside.
+  // Handles: "2-4 years", "3 to 5", ">10 years", "<2 years", "3+ years".
+  function pickBestRangeChip(chips, yr) {
+    for (const chip of chips) {
+      const t = (chip.textContent || '').trim();
+      const range = t.match(/(\d+(?:\.\d+)?)\s*[\-–−to]+\s*(\d+(?:\.\d+)?)/);
+      if (range) {
+        const lo = parseFloat(range[1]), hi = parseFloat(range[2]);
+        if (yr >= lo && yr <= hi) return chip;
+        continue;
+      }
+      const lt = t.match(/^[<≤]\s*(\d+(?:\.\d+)?)/);
+      if (lt && yr < parseFloat(lt[1])) return chip;
+      const gt = t.match(/[>≥]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\+\s*$/);
+      if (gt) { const v = parseFloat(gt[1] || gt[2]); if (yr >= v) return chip; }
+    }
+    return null;
+  }
+
   // Helper: is el in the DOM and not display:none / visibility:hidden?
   function inDom(el) {
     if (!el) return false;
@@ -571,19 +589,21 @@
         }
 
         if (m?.pickRxs?.length) {
-          for (const chip of chips) {
-            if (m.pickRxs.some(rx => rx.test(low(chip.textContent.trim())))) {
-              await sleep(200);
-              await clickChipAndSave(modal, chip);
-              S.answeredQs.add(qKey);
-              S.filled++;
-              status(`✓ ${m.key}: ${norm(chip.textContent)}`);
-              huntLog('Q', `Q: ${qText.slice(0, 55)} → chip "${norm(chip.textContent)}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-              S.running = false; return;
-            }
+          // Try pickRxs first
+          let matched = chips.find(c => m.pickRxs.some(rx => rx.test(low(c.textContent.trim()))));
+          // Fallback: for experience questions, parse the range and pick the one yr falls in
+          if (!matched && m.yr !== undefined) matched = pickBestRangeChip(chips, m.yr);
+          if (matched) {
+            await sleep(200);
+            await clickChipAndSave(modal, matched);
+            S.answeredQs.add(qKey);
+            S.filled++;
+            status(`✓ ${m.key}: ${norm(matched.textContent)}`);
+            huntLog('Q', `Q: ${qText.slice(0, 55)} → chip "${norm(matched.textContent)}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+            S.running = false; return;
           }
-          // pickRxs didn't match any chip — fall through to try text input if available
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → chips no pickRx match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
+          // No chip matched pickRxs or range — fall through to text input if available
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → chips no match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
             { job_idx: S.huntIdx, job_total: S.huntTotal });
         }
 
