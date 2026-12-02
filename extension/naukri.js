@@ -69,14 +69,24 @@
     }
 
     // ── Tech-specific experience: question mentions a stack AND asks for years ──
-    const TECH_RX = /(java(?!script)|spring\b|spring\s*boot|python|javascript|js\b|node\.?js|sql|postgres|react\b|angular|typescript|aws|azure|kubernetes|docker|go\b(?!lang)|golang)/i;
+    const TECH_RX = /(java(?!script)|spring\b|spring\s*boot|python|javascript|js\b|node\.?js|sql|postgres|react\b|angular|typescript|aws|azure|kubernetes|docker|go\b(?!lang)|golang|\bapi\b|rest(ful)?\b|graphql|kafka|redis|mongodb|nosql|cloud\b|microservice|\.net\b|c\+\+|c#\b|php\b|ruby\b|scala\b|flutter|kotlin\b|swift\b)/i;
+    // Build dynamic pickRxs that match a range containing yr (e.g., yr=3 → "2-4 years")
+    const expPickRxs = (y) => [
+      new RegExp('^\\s*' + y + '\\s*(years?|yrs?)?\\s*$', 'i'),
+      new RegExp((y - 1) + '[\\s\\-–−to]+' + y + '\\b', 'i'),       // 2-3, 2 to 3
+      new RegExp(y + '[\\s\\-–−to]+' + (y + 2) + '\\b', 'i'),        // 3-5
+      new RegExp((y - 1) + '[\\s\\-–−to]+' + (y + 1) + '\\b', 'i'),  // 2-4
+      new RegExp((y - 2) + '[\\s\\-–−to]+' + y + '\\b', 'i'),        // 1-3
+      new RegExp(y + '\\+', 'i'),                                     // 3+
+      /2\+/i,
+    ];
     if (TECH_RX.test(t) && /how\s+many\s+years?|years?.{0,30}exp|exp.{0,30}years?|\bin\s+years?\b|years?\s+of\s+exp|\bno\.?\s+of\s+years?\b/i.test(t))
-      return { key: 'tech_exp', value: String(yr), pickRxs: [/^3\s*(years?|yrs?)?$/i, /2[\s-]+3/i, /3[\s-]+5/i] };
+      return { key: 'tech_exp', value: String(yr), pickRxs: expPickRxs(yr) };
 
     // ── Total experience (not tech-specific) ──
     if (/total.{0,20}(work\s+|professional\s+)?experience|years?.{0,10}of.{0,10}experience|how\s+many\s+years|experience\s+in\s+years/i.test(t)
-        && !/with|in\s+(java|python|spring|aws|react|node|angular|kubernetes|sql|go|ruby|php|typescript)\b/i.test(t))
-      return { key: 'experience', value: String(yr), pickRxs: [/^3\s*(years?|yrs?)?$/i, /2[\s-]+3/i, /3[\s-]+5/i, /2\+/i] };
+        && !/\bin\s+(?!years?\b)[a-z][a-z_.+#\-0-9]{1,25}/i.test(t))
+      return { key: 'experience', value: String(yr), pickRxs: expPickRxs(yr) };
 
     // ── Current location / city ──
     if (/(current|present).{0,20}(city|location)|where.{0,20}(based|located|living)|residing\s+in/i.test(t)) {
@@ -155,8 +165,9 @@
       return { key: 'interview', value: 'Yes', pickRxs: [/^yes/i] };
 
     // ── Skill-specific experience for ANY technology (fallback for unknown techs) ──
-    if (/how\s+many\s+years?.{0,25}experience.{0,30}in\s+\w|experience.{0,15}in\s+\w.{0,30}\?/i.test(t))
-      return { key: 'skill_exp', value: '0', pickRxs: [/no.{0,5}exp/i, /^0$/, /<\s*2\s*(years?|yrs?)?/i, /^0.{0,5}1\s*year/i] };
+    // Uses yr so "2-4 years" is picked for Rohit's 3-year profile; "No experience" is first fallback
+    if (/how\s+many\s+years?.{0,25}(experience|exp).{0,30}in\s+\w|experience.{0,15}in\s+\w.{0,30}\?/i.test(t))
+      return { key: 'skill_exp', value: String(yr), pickRxs: [/no.{0,5}exp/i, ...expPickRxs(yr)] };
 
     // ── Resume upload prompt — skip it, resume is uploaded elsewhere ──
     if (/upload.{0,25}(your\s+)?resume|attach.{0,25}resume|resume.{0,25}upload|update.{0,25}resume/i.test(t))
