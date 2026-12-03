@@ -367,12 +367,15 @@
   }
 
   function findSendBtn(modal) {
-    // Naukri's send button is a div.sendMsg (not a <button>)
-    const sendDiv = modal.querySelector('.sendMsg, [class*="sendMsg"]');
+    // Naukri's send button is a div.sendMsg inside a div.send wrapper.
+    // MUST use exact class .sendMsg — [class*="sendMsg"] also matches sendMsgbtn_container (the outer
+    // wrapper div) which comes first in the DOM, so clicking it does nothing.
+    const sendDiv = modal.querySelector('.sendMsg');
     if (sendDiv && isVis(sendDiv) && !sendDiv.closest('.disabled,.send.disabled')) return sendDiv;
-    // Also try the parent if not disabled
-    const sendWrap = modal.querySelector('[class*="sendMsgbtn"],[class*="send-btn"],[class*="sendBtn"]');
-    if (sendWrap && !sendWrap.classList.contains('disabled') && isVis(sendWrap)) return sendWrap;
+    // Also check .send:not(.disabled) wrapper's child
+    const sendWrap = modal.querySelector('.send:not(.disabled)');
+    const msgInWrap = sendWrap?.querySelector('.sendMsg');
+    if (msgInWrap && isVis(msgInWrap)) return msgInWrap;
 
     const all = [...modal.querySelectorAll('button,[role=button]')].filter(b => b.offsetParent);
     for (const b of all) {
@@ -747,9 +750,9 @@
         }
         // React didn't enable it — force-remove .disabled and proceed anyway
         if (!btn) {
-          const sendWrap = modal.querySelector('.send, [class*="sendMsgbtn"]');
+          const sendWrap = modal.querySelector('.send');
           if (sendWrap) sendWrap.classList.remove('disabled');
-          btn = modal.querySelector('.sendMsg, [class*="sendMsg"]');
+          btn = modal.querySelector('.sendMsg');
         }
 
         let sent = false;
