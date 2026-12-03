@@ -15,6 +15,7 @@
     chatObs: null, modalEl: null, pageTimer: null, submitted: false,
     huntIdx: 0, huntTotal: 0,
     yearsExp: 3.5,  // overridden from chrome.storage on load
+    pendingClaude: null, // {id, qKey, qText, type} while waiting for Claude to answer
   };
 
   // Load user-configurable settings from storage
@@ -586,7 +587,43 @@
       const qKey  = qText.slice(0, 80);
       if (!qText || S.answeredQs.has(qKey)) { S.running = false; return; }
 
-      const m = matchQ(qText);
+      let m = matchQ(qText);
+
+      // If Claude is currently answering this question, poll for the reply
+      if (S.pendingClaude?.qKey === qKey) {
+        try {
+          const r = await fetch(`http://127.0.0.1:8765/chatbot_answer?id=${encodeURIComponent(S.pendingClaude.id)}`);
+          if (r.ok) {
+            const { answer } = await r.json();
+            if (answer !== null && answer !== undefined) {
+              const { type } = S.pendingClaude;
+              S.pendingClaude = null;
+              if (type === 'chips') {
+                const lo = answer.toLowerCase();
+                const matched = chips.find(c => norm(c.textContent).toLowerCase() === lo)
+                             || chips.find(c => norm(c.textContent).toLowerCase().includes(lo))
+                             || chips.find(c => lo.includes(norm(c.textContent).toLowerCase()));
+                if (matched) {
+                  await sleep(200);
+                  await clickChipAndSave(modal, matched);
+                  S.answeredQs.add(qKey); S.filled++;
+                  huntLog('Q', `Q: ${qText.slice(0, 55)} → Claude → chip "${norm(matched.textContent)}"`,
+                    { job_idx: S.huntIdx, job_total: S.huntTotal });
+                  S.running = false; return;
+                }
+              } else {
+                m = { key: 'claude', value: answer };
+                huntLog('Q', `Q: ${qText.slice(0, 55)} → Claude → text "${answer}"`,
+                  { job_idx: S.huntIdx, job_total: S.huntTotal });
+                // fall through to text fill below
+              }
+            } else {
+              status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+              S.running = false; return;
+            }
+          }
+        } catch { S.running = false; return; }
+      }
 
       // Try chips first (MCQ) — includes label.ssrc__label, label.mcc__label, div.chatbot_Chip
       if (hasChips) {
@@ -642,12 +679,26 @@
               { job_idx: S.huntIdx, job_total: S.huntTotal });
             S.running = false; return;
           }
-          // Genuinely stuck — flag for Rohit
+          // Genuinely stuck — ask Claude
           if (!hasInp) {
-            status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
-            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no chip match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
-              { job_idx: S.huntIdx, job_total: S.huntTotal });
-            S.answeredQs.add(qKey); S.needs++;
+            if (!S.pendingClaude) {
+              const optLabels = chips.map(c => norm(c.textContent));
+              huntLog('WAIT', `Q: ${qText.slice(0, 55)} → asking Claude (opts: ${optLabels.slice(0, 4).join(' | ')})`,
+                { job_idx: S.huntIdx, job_total: S.huntTotal });
+              try {
+                const r = await fetch('http://127.0.0.1:8765/chatbot_question', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ question: qText, options: optLabels, type: 'chips', job_id: S.ctx?.job?.job_id || '' }),
+                });
+                if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'chips' }; }
+              } catch {}
+            }
+            if (S.pendingClaude) {
+              status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+            } else {
+              status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
+              S.answeredQs.add(qKey); S.needs++;
+            }
             S.running = false; return;
           }
         }
@@ -656,9 +707,23 @@
       // Fill text / number input
       if (hasInp) {
         if (!m) {
-          status(`? No match: ${qText.slice(0, 60)}`);
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → NO MATCH (needs manual)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-          S.needs++;
+          if (!S.pendingClaude) {
+            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → asking Claude (text)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+            try {
+              const r = await fetch('http://127.0.0.1:8765/chatbot_question', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question: qText, options: [], type: 'text', job_id: S.ctx?.job?.job_id || '' }),
+              });
+              if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'text' }; }
+            } catch {}
+          }
+          if (S.pendingClaude) {
+            status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+          } else {
+            status(`? No match: ${qText.slice(0, 60)}`);
+            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → NO MATCH (needs manual)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+            S.needs++;
+          }
           S.running = false; return;
         }
         const isNum = inp.type === 'number' || inp.inputMode === 'numeric' || inp.inputMode === 'decimal';

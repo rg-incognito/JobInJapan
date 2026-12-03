@@ -14,7 +14,7 @@ Endpoints (only reachable from the extension: requests carrying a web-page Origi
                 Short / choice answers -> data/learned.json (reused on every form, exact question match).
                 Long free text or questions naming the company -> applications/<id>/answers.json only.
 """
-import base64, csv, json, re, sys, time
+import base64, csv, json, re, sys, time, uuid as _uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -325,6 +325,49 @@ def mark_applied(body):
     return True
 
 
+CHATBOT_NEEDS   = ROOT / "data" / "chatbot_needs.json"
+CHATBOT_ANSWERS = ROOT / "data" / "chatbot_answers.json"
+
+
+def save_chatbot_question(body):
+    qid = _uuid.uuid4().hex
+    q = {
+        "id": qid,
+        "question": str(body.get("question", ""))[:500],
+        "options": [str(o)[:100] for o in (body.get("options") or [])[:20]],
+        "type": str(body.get("type", "text")),
+        "job_id": str(body.get("job_id", "")),
+        "ts": int(time.time()),
+    }
+    items = []
+    if CHATBOT_NEEDS.exists():
+        try: items = json.loads(CHATBOT_NEEDS.read_text(encoding="utf-8"))
+        except Exception: items = []
+    items.append(q)
+    CHATBOT_NEEDS.write_text(json.dumps(items, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"[chatbot] Q [{qid[:8]}] {q['question'][:60]}", flush=True)
+    return qid
+
+
+def get_chatbot_answer(qid):
+    if not CHATBOT_ANSWERS.exists():
+        return None
+    try: data = json.loads(CHATBOT_ANSWERS.read_text(encoding="utf-8"))
+    except Exception: return None
+    answer = data.get(qid)
+    if answer is None:
+        return None
+    del data[qid]
+    CHATBOT_ANSWERS.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    if CHATBOT_NEEDS.exists():
+        try:
+            items = json.loads(CHATBOT_NEEDS.read_text(encoding="utf-8"))
+            CHATBOT_NEEDS.write_text(json.dumps([i for i in items if i.get("id") != qid], indent=1, ensure_ascii=False), encoding="utf-8")
+        except Exception: pass
+    print(f"[chatbot] A [{qid[:8]}] delivered: {str(answer)[:60]}", flush=True)
+    return answer
+
+
 def hunt_log(body):
     level = body.get('level', 'INFO')
     msg   = body.get('msg', '')
@@ -351,7 +394,8 @@ class H(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "")
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:          # DNS-rebinding guard
             return False
-        if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug"):
+        if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
+                or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer"):
             return True
         if origin and not origin.startswith("chrome-extension://"):  # web pages may not read profile
             return False
@@ -371,10 +415,11 @@ class H(BaseHTTPRequestHandler):
         """CORS preflight for /hunt_log (called from naukri.com page context)."""
         if not self.headers.get("Host", "") in ALLOWED_HOSTS:
             self.send_response(403); self.end_headers(); return
-        if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug"):
+        if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
+                or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer"):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
         else:
@@ -385,6 +430,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         if self.path.startswith("/health"):
             return self._send(200, {"ok": True})
+        if self.path.startswith("/chatbot_answer"):
+            from urllib.parse import parse_qs, urlparse as _up
+            qid = parse_qs(_up(self.path).query).get("id", [""])[0]
+            answer = get_chatbot_answer(qid) if qid else None
+            return self._send(200, {"answer": answer}, cors=True)
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -404,6 +454,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"learned": save_learned(body)})
             if self.path.startswith("/applied"):
                 return self._send(200, {"applied": mark_applied(body)})
+            if self.path.startswith("/chatbot_question"):
+                return self._send(200, {"id": save_chatbot_question(body)}, cors=True)
             if self.path.startswith("/hunt_log"):
                 hunt_log(body)
                 return self._send(200, {"ok": True}, cors=True)
