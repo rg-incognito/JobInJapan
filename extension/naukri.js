@@ -197,15 +197,19 @@
   function setVal(el, val) {
     if (el.contentEditable === 'true') {
       el.focus();
-      // 1. Fire beforeinput — React 17+ intercepts this to track contenteditable state
-      el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertReplacementText', data: val, bubbles: true, cancelable: true }));
-      // 2. execCommand — browser-native insert that React also picks up
-      el.textContent = '';
-      const inserted = document.execCommand('insertText', false, val);
-      // 3. If execCommand silently failed (automated context), set directly
-      if (!inserted || !el.textContent.trim()) el.textContent = val;
-      // 4. Fire input so React re-reads textContent
-      el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: val, bubbles: true, composed: true }));
+      // selectAll + insertText is the most browser-native path — React intercepts these events
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const ok = document.execCommand('insertText', false, val);
+      if (!ok || !el.textContent.trim()) {
+        // execCommand blocked (non-user-initiated context) — set directly + fire events
+        el.textContent = val;
+        el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: val, bubbles: true, cancelable: true }));
+        el.dispatchEvent(new InputEvent('input',       { inputType: 'insertText', data: val, bubbles: true, composed: true }));
+      }
       return;
     }
     const proto  = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
@@ -731,22 +735,43 @@
         if (!val) { S.needs++; S.running = false; return; }
 
         inp.focus();
-        await sleep(100);
+        await sleep(80);
         setVal(inp, val);
-        await sleep(500); // wait for React to re-render and remove .disabled
 
-        // Force-remove .disabled from the parent .send wrapper so the click registers
-        const sendWrap = modal.querySelector('.send, [class*="sendMsgbtn"]');
-        if (sendWrap) sendWrap.classList.remove('disabled');
+        // Poll up to 1.5 s for React to naturally enable the Send button
+        let btn = null;
+        for (let i = 0; i < 15; i++) {
+          await sleep(100);
+          btn = findSendBtn(modal);
+          if (btn) break;
+        }
+        // React didn't enable it — force-remove .disabled and proceed anyway
+        if (!btn) {
+          const sendWrap = modal.querySelector('.send, [class*="sendMsgbtn"]');
+          if (sendWrap) sendWrap.classList.remove('disabled');
+          btn = modal.querySelector('.sendMsg, [class*="sendMsg"]');
+        }
 
-        const btn = findSendBtn(modal) || modal.querySelector('.sendMsg, [class*="sendMsg"]');
+        let sent = false;
         if (btn) {
           btn.click();
-          huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Save clicked`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-        } else {
+          await sleep(400);
+          // Verify: if CE still has text the click did nothing → try Enter
+          const ceAfter = (inp.contentEditable === 'true' ? inp.textContent : inp.value || '').trim();
+          if (!ceAfter) {
+            sent = true;
+            huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Save sent`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          } else {
+            huntLog('WAIT', `Q: ${qText.slice(0,55)} → Save clicked but CE not cleared — trying Enter`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          }
+        }
+        if (!sent) {
           inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, composed: true }));
+          await sleep(100);
           inp.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', keyCode: 13, bubbles: true }));
-          huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Enter fallback`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          await sleep(400);
+          const ceAfterEnter = (inp.contentEditable === 'true' ? inp.textContent : inp.value || '').trim();
+          huntLog('Q', `Q: ${qText.slice(0,55)} → Enter fallback → CE "${ceAfterEnter || 'cleared'}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
         }
 
         S.answeredQs.add(qKey);
