@@ -1,0 +1,63 @@
+{
+  "legal_name": "Dakshata Patil",
+  "date_of_birth": "2002-12-11",
+  "passport": {
+    "valid": null,
+    "expires_approx": null
+  },
+  "previous_visas": "none",
+  "visa_refusals": "none",
+  "nationality": "Indian",
+  "location": "Pune, Maharashtra, India",
+  "email": "dakshatapatil.work@gmail.com",
+  "phone": "+91 9359959400",
+  "linkedin": "https://www.linkedin.com/in/dakshata-patil",
+  "github": "",
+  "current_ctc_inr_lpa": {
+    "fixed": 4.8,
+    "variable": null
+  },
+  "minimum_acceptable_offer_inr_lpa": 7,
+  "target_offer_inr_lpa": 10,
+  "notice_period_days": 90,
+  "notice_buyout": "unsure - state 90 days",
+  "work_mode": ["hybrid", "onsite"],
+  "family_relocating": false,
+  "requires_sponsorship": false,
+  "current_employer": "Deloitte",
+  "current_title": "Associate Analyst",
+  "salary_expectations_by_location": {
+    "India": "10 LPA"
+  },
+  "first_name": "Dakshata",
+  "last_name": "Patil",
+  "preferred_name": "Dakshata",
+  "phone_country": "India",
+  "phone_country_code": "+91",
+  "phone_national": "9359959400",
+  "city": "Pune",
+  "state": "Maharashtra",
+  "country": "India",
+  "postal_code": "",
+  "pan": "HHFPP9448J",
+  "years_experience": 2,
+  "how_heard": "Company careers page",
+  "education": {
+    "school": "G. H. Raisoni College of Engineering and Management, Pune",
+    "school_short": "Raisoni",
+    "degree": "Master of Computer Applications",
+    "degree_level": "Master's degree",
+    "discipline": "Computer Science",
+    "start_month": "August",
+    "start_year": 2023,
+    "end_month": "June",
+    "end_year": 2025
+  },
+  "notice_text": "90 days notice period (3 months)",
+  "current_ctc_text": "INR 4,80,000 per year fixed (4.8 LPA)",
+  "current_ctc_lpa": "4.8",
+  "expected_ctc_inr_lpa": 10,
+  "expected_ctc_lpa": "10",
+  "notice_period_months": 3,
+  "salary_expectations_by_location_note": "India only; {salary_ask} resolves to 10 LPA"
+}

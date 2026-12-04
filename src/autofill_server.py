@@ -174,9 +174,11 @@ def build_context(urls, page_text=""):
                 data = data["rules"]
             ctx["app_rules"] = data
     if ctx["resume"] is None:
-        m = ROOT / "resume" / "master.pdf"
-        if m.exists():
-            ctx["resume"] = {"name": "Rohit_Gande_Resume.pdf", "type": "application/pdf", "b64": b64(m)}
+        for m in [pdir / "master.pdf", ROOT / "resume" / "master.pdf"]:
+            if m.exists():
+                rname = fname_prefix + "_Resume.pdf" if fname_prefix != "Resume" else "Resume.pdf"
+                ctx["resume"] = {"name": rname, "type": "application/pdf", "b64": b64(m)}
+                break
     return ctx
 
 
