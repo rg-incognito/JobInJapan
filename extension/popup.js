@@ -4,6 +4,44 @@ chrome.runtime.sendMessage({ type: "health" }, (r) => {
   const ok = r && r.ok;
   $("dot").className = "dot " + (ok ? "ok" : "bad");
   $("server").textContent = ok ? "Local server running" : "Server off: run python src/autofill_server.py";
+  if (ok) loadProfiles();
+});
+
+async function loadProfiles() {
+  try {
+    const r = await fetch("http://127.0.0.1:8765/profiles");
+    if (!r.ok) return;
+    const { profiles, active } = await r.json();
+    const sel = $("profile-select");
+    sel.innerHTML = "";
+    profiles.forEach(p => {
+      const opt = document.createElement("option");
+      opt.value = p;
+      opt.textContent = p;
+      opt.selected = p === active;
+      sel.appendChild(opt);
+    });
+    if (!profiles.length) {
+      const opt = document.createElement("option");
+      opt.textContent = "(no profiles)";
+      sel.appendChild(opt);
+    }
+  } catch {}
+}
+
+$("profile-select").addEventListener("change", async (e) => {
+  try {
+    const r = await fetch("http://127.0.0.1:8765/switch_profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: e.target.value }),
+    });
+    if (r.ok) {
+      const s = $("prof-saved");
+      s.classList.add("show");
+      setTimeout(() => s.classList.remove("show"), 1500);
+    }
+  } catch {}
 });
 
 chrome.storage.local.get({ auto: true }, ({ auto }) => ($("auto").checked = auto));

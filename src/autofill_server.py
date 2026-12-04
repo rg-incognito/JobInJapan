@@ -26,6 +26,45 @@ _RESET = '\033[0m'
 
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8765
+
+
+def active_profile_dir() -> Path:
+    """Return the directory for the currently active profile (profiles/<name>/ or data/ as fallback)."""
+    try:
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        name = cfg.get("active_profile", "")
+        if name:
+            d = ROOT / "profiles" / name
+            if d.exists():
+                return d
+    except Exception:
+        pass
+    return ROOT / "data"
+
+
+def list_profiles():
+    """Return (profiles_list, active_name)."""
+    p = ROOT / "profiles"
+    profiles = sorted(d.name for d in p.iterdir() if d.is_dir()) if p.exists() else []
+    try:
+        active = json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("active_profile", "")
+    except Exception:
+        active = ""
+    return profiles, active
+
+
+def switch_profile(name: str) -> bool:
+    """Update config.json active_profile. Returns True on success."""
+    if not name or not (ROOT / "profiles" / name).exists():
+        return False
+    cfg_path = ROOT / "config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["active_profile"] = name
+        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        return True
+    except Exception:
+        return False
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 COUNTRY_SALARY_KEY = {"United Kingdom": "UK/London", "UK": "UK/London"}
@@ -81,8 +120,9 @@ def b64(path: Path):
 
 
 def build_context(urls, page_text=""):
-    profile = json.loads((ROOT / "data" / "profile.json").read_text(encoding="utf-8"))
-    rules = overridden_rules(json.loads((ROOT / "data" / "answers.json").read_text(encoding="utf-8"))["rules"])
+    pdir = active_profile_dir()
+    profile = json.loads((pdir / "profile.json").read_text(encoding="utf-8"))
+    rules = overridden_rules(json.loads((pdir / "answers.json").read_text(encoding="utf-8"))["rules"])
     job = match_job(urls)
     ctx = {"profile": profile, "rules": rules, "job": job, "app_rules": [], "resume": None, "cover": None,
            "learned_rules": learned_rules()}
@@ -111,12 +151,17 @@ def build_context(urls, page_text=""):
         except Exception:
             pass
 
+    fname_prefix = profile.get("legal_name", "").replace(" ", "_") or "Resume"
     app_dir = ROOT / "applications" / job["job_id"] if job else None
     if app_dir and app_dir.exists():
-        pdfs = [p for p in app_dir.glob("Rohit_Gande_*.pdf") if "cover" not in p.name.lower()]
+        pdfs = [p for p in app_dir.glob(f"{fname_prefix}_*.pdf") if "cover" not in p.name.lower()]
+        if not pdfs:  # fallback: any non-cover PDF
+            pdfs = [p for p in app_dir.glob("*.pdf") if "cover" not in p.name.lower()]
         if pdfs:
             ctx["resume"] = {"name": pdfs[0].name, "type": "application/pdf", "b64": b64(pdfs[0])}
-        cl = app_dir / "Rohit_Gande_Cover_Letter.txt"
+        cl = app_dir / f"{fname_prefix}_Cover_Letter.txt"
+        if not cl.exists():
+            cl = app_dir / "cover_letter.txt"
         if cl.exists():
             ctx["cover"] = {"name": cl.name, "type": "text/plain", "b64": b64(cl),
                             "text": cl.read_text(encoding="utf-8")}
@@ -164,7 +209,10 @@ def save_report(body):
     return str(out.relative_to(ROOT))
 
 
-LEARNED = ROOT / "data" / "learned.json"
+def _learned_path() -> Path:
+    d = active_profile_dir()
+    return d / "learned.json"
+
 JOB_ID_RX = re.compile(r"^[\w.-]{3,120}$")
 LONG_ANSWER = 150          # longer free text is usually specific to one company / role
 
@@ -175,9 +223,9 @@ def norm_q(s):
 
 def load_learned():
     try:
-        return json.loads(LEARNED.read_text(encoding="utf-8"))
+        return json.loads(_learned_path().read_text(encoding="utf-8"))
     except Exception:
-        return {"_note": "Answers Rohit typed or picked himself on application forms (learned by JobFill). "
+        return {"_note": "Answers typed or picked on application forms (learned by JobFill). "
                          "Edit or delete entries freely.", "answers": {}}
 
 
@@ -249,7 +297,7 @@ def save_learned(body):
     data = load_learned()
     ans = data.setdefault("answers", {})
     ovs = data.setdefault("overrides", {})
-    base_rules = {r.get("id"): r for r in json.loads((ROOT / "data" / "answers.json").read_text(encoding="utf-8"))["rules"]}
+    base_rules = {r.get("id"): r for r in json.loads((active_profile_dir() / "answers.json").read_text(encoding="utf-8"))["rules"]}
     job_answers, saved = {}, {"global": 0, "job": 0, "rule": 0}
     for it in (body.get("items") or [])[:60]:
         label = re.sub(r"\s+", " ", str(it.get("label", ""))).strip()[:300]
@@ -279,7 +327,7 @@ def save_learned(body):
                   "from": host, "job_id": job_id or None}
         saved["global"] += 1
     if saved["global"] or saved["rule"]:
-        LEARNED.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        _learned_path().write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     if job_answers:
         f = app_dir / "answers.json"
         cur = {}
@@ -395,7 +443,9 @@ class H(BaseHTTPRequestHandler):
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:          # DNS-rebinding guard
             return False
         if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
-                or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer"):
+                or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer") \
+                or self.path.startswith("/profiles") or self.path.startswith("/active_profile") \
+                or self.path.startswith("/switch_profile"):
             return True
         if origin and not origin.startswith("chrome-extension://"):  # web pages may not read profile
             return False
@@ -435,6 +485,12 @@ class H(BaseHTTPRequestHandler):
             qid = parse_qs(_up(self.path).query).get("id", [""])[0]
             answer = get_chatbot_answer(qid) if qid else None
             return self._send(200, {"answer": answer}, cors=True)
+        if self.path.startswith("/profiles"):
+            profiles, active = list_profiles()
+            return self._send(200, {"profiles": profiles, "active": active})
+        if self.path.startswith("/active_profile"):
+            _, active = list_profiles()
+            return self._send(200, {"active": active})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -462,6 +518,12 @@ class H(BaseHTTPRequestHandler):
             if self.path.startswith("/save_debug"):
                 hunt_log(body)   # also prints truncated msg
                 return self._send(200, {"ok": True}, cors=True)
+            if self.path.startswith("/switch_profile"):
+                name = str(body.get("name", ""))
+                ok = switch_profile(name)
+                if ok:
+                    print(f"[profile] switched to: {name}", flush=True)
+                return self._send(200 if ok else 404, {"ok": ok, "active": name if ok else ""})
         except Exception as e:  # keep the server alive, report the error to the extension
             return self._send(500, {"error": repr(e)})
         self._send(404, {"error": "not found"})
