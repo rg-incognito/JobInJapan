@@ -447,7 +447,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
                 or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer") \
                 or self.path.startswith("/profiles") or self.path.startswith("/active_profile") \
-                or self.path.startswith("/switch_profile"):
+                or self.path.startswith("/switch_profile") or self.path.startswith("/active_profile_data"):
             return True
         if origin and not origin.startswith("chrome-extension://"):  # web pages may not read profile
             return False
@@ -490,6 +490,13 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/profiles"):
             profiles, active = list_profiles()
             return self._send(200, {"profiles": profiles, "active": active})
+        if self.path.startswith("/active_profile_data"):
+            pdir = active_profile_dir()
+            try:
+                data = json.loads((pdir / "profile.json").read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+            return self._send(200, data)
         if self.path.startswith("/active_profile"):
             _, active = list_profiles()
             return self._send(200, {"active": active})

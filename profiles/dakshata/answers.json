@@ -184,7 +184,7 @@
   {
    "id": "years_experience",
    "q": "years of (\\w+ ){0,4}experience|how many years|experience \\(years\\)|years experience|years in (software|industry)",
-   "a": "3",
+   "a": "3.3",
    "pick": "^3\\b|\\b3\\+|\\b2\\+|\\b3 ?(-|to) ?[4-6]\\b|\\b2 ?(-|to) ?[4-5]\\b|\\b1 ?(-|to) ?3\\b"
   },
   {

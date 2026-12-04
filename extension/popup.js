@@ -40,6 +40,17 @@ $("profile-select").addEventListener("change", async (e) => {
       const s = $("prof-saved");
       s.classList.add("show");
       setTimeout(() => s.classList.remove("show"), 1500);
+      // Sync years_exp from the new profile
+      try {
+        const ctx = await (await fetch("http://127.0.0.1:8765/active_profile_data")).json();
+        if (ctx?.years_experience != null) {
+          const yrs = parseFloat(ctx.years_experience);
+          if (!isNaN(yrs)) {
+            chrome.storage.local.set({ years_exp: yrs });
+            $("yrsexp").value = yrs;
+          }
+        }
+      } catch {}
     }
   } catch {}
 });
