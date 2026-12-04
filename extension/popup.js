@@ -7,6 +7,13 @@ chrome.runtime.sendMessage({ type: "health" }, (r) => {
   if (ok) loadProfiles();
 });
 
+// Show "Share All Interests" button only on the EAR page
+chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+  if (tab?.url?.includes("recommended-earjobs")) {
+    $("shareall").style.display = "";
+  }
+});
+
 async function loadProfiles() {
   try {
     const r = await fetch("http://127.0.0.1:8765/profiles");
@@ -96,6 +103,7 @@ async function inTab(command) {
 }
 $("fill").addEventListener("click", () => inTab("refill"));
 $("clear").addEventListener("click", () => inTab("clear"));
+$("shareall").addEventListener("click", () => inTab("share_all"));
 
 // Hunt button: show/hide based on current hunt state
 chrome.storage.local.get("nfHunt", ({ nfHunt }) => {

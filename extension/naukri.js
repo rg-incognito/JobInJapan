@@ -1143,15 +1143,73 @@
     initPanel(); renderPanel('Hunt stopped.');
   }
 
+  // ── EAR (Early Access Roles) bulk "Share interest" ───────────────────
+  // Phase 1: on recommended-earjobs page — collect IDs, click first button
+  function earShareAll() {
+    const tuples = [...document.querySelectorAll('.tlc__tuple[data-job-id]')]
+      .filter(t => t.querySelector('button.unshared'));
+    if (!tuples.length) { alert('No unshared early-access jobs found on this page.'); return; }
+
+    const ids = tuples.map(t => t.dataset.jobId);
+    sessionStorage.setItem('nf_ear_pending', JSON.stringify(ids.slice(1)));
+    sessionStorage.setItem('nf_ear_total',   String(ids.length));
+
+    // Click first button → page navigates to saveApply, Phase 2 picks up
+    tuples[0].querySelector('button.unshared').click();
+  }
+
+  // Phase 2: on /myapply/saveApply page — read logstr, fetch all remaining IDs
+  async function earHandleSaveApply() {
+    const pendingRaw = sessionStorage.getItem('nf_ear_pending');
+    if (!pendingRaw) return;
+
+    const ids   = JSON.parse(pendingRaw);
+    const total = Number(sessionStorage.getItem('nf_ear_total') || ids.length + 1);
+    sessionStorage.removeItem('nf_ear_pending');
+    sessionStorage.removeItem('nf_ear_total');
+
+    const params  = new URLSearchParams(window.location.search);
+    const logstr  = params.get('logstr')   || '';
+    const appSrc  = params.get('applySrc') || 's2jlisting-0-F-0-1---';
+
+    // Toast
+    const toast = document.createElement('div');
+    toast.style.cssText = 'position:fixed;top:16px;right:16px;background:#1a1a1a;color:#fff;padding:12px 18px;border-radius:8px;z-index:2147483647;font:14px/1.4 sans-serif;min-width:260px';
+    toast.textContent = `JobFill: sharing interest in ${ids.length} more jobs…`;
+    document.body?.appendChild(toast);
+
+    let done = 0;
+    for (const id of ids) {
+      try {
+        const url = `https://www.naukri.com/myapply/saveApply?strJobsarr=[${id}]&acpPageType=S2J&applytype=single&src=S2J&logstr=${encodeURIComponent(logstr)}&applySrc=${encodeURIComponent(appSrc)}`;
+        await fetch(url, { credentials: 'include', redirect: 'follow' });
+      } catch (_) {}
+      done++;
+      toast.textContent = `JobFill: ${done}/${ids.length} done…`;
+      await sleep(350);
+    }
+
+    toast.textContent = `JobFill ✓ Shared interest in all ${total} jobs! Returning…`;
+    await sleep(1800);
+    location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
+  }
+
   // ── Manual triggers from popup ────────────────────────────────────────
   window.addEventListener('message', e => {
     if (e.source !== window) return;
     if (e.data?.naukrifill === 'refill')     detectAndFill(true);
     if (e.data?.naukrifill === 'hunt')       startHunt();
     if (e.data?.naukrifill === 'stop_hunt')  stopHunt();
+    if (e.data?.naukrifill === 'share_all')  earShareAll();
   });
 
   // Initial check: resume hunt if active, otherwise look for open modal
+  // EAR Phase 2: resume on saveApply page if we have pending IDs
+  if (location.pathname.startsWith('/myapply/saveApply') && sessionStorage.getItem('nf_ear_pending')) {
+    earHandleSaveApply();
+    return; // skip normal apply/hunt logic on this redirect page
+  }
+
   maybeResumeHunt().then(() => {
     if (!window._nfHuntResumed) setTimeout(() => detectAndFill(), 1500);
   });
