@@ -534,16 +534,26 @@
   // After clicking a chip, check if a Save button became enabled (ssrc/mcc radio-style).
   // chatbot_Chip divs self-submit; ssrc/mcc labels require a Save click.
   async function clickChipAndSave(modal, chip) {
-    // For label chips (ssrc__label / mcc__label): check the hidden radio/checkbox input directly
-    // so React sees the checked state change before the click bubbles
-    const hiddenInp = chip.querySelector('input[type="radio"],input[type="checkbox"]');
+    // Find associated radio/checkbox — may be a child OR a sibling via `for` attribute
+    const hiddenInp = chip.querySelector('input[type="radio"],input[type="checkbox"]')
+                   || document.getElementById(chip.getAttribute('for') || '__none__');
     if (hiddenInp) {
-      hiddenInp.checked = true;
+      // Use native property setter so React's internal tracking sees the change
+      try {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'checked').set;
+        setter.call(hiddenInp, true);
+      } catch { hiddenInp.checked = true; }
+      hiddenInp.dispatchEvent(new Event('input',  { bubbles: true }));
       hiddenInp.dispatchEvent(new Event('change', { bubbles: true }));
-      hiddenInp.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     }
-    // Always also fire the full mouse sequence on the chip element itself
-    simulateClick(chip);
+    // LABEL elements: .click() triggers native browser activation behaviour
+    //  → browser also activates the associated input (which simulateClick does NOT do)
+    // DIV / SPAN chips (div.chatbot_Chip): use full mouse-event sequence instead
+    if (chip.tagName === 'LABEL') {
+      chip.click();
+    } else {
+      simulateClick(chip);
+    }
     await sleep(600);
     const save = findSendBtn(modal);
     if (save) {
