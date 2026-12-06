@@ -194,11 +194,7 @@
 
     // ── Skill-specific experience for ANY technology (fallback for unknown techs) ──
     if (/how\s+many\s+years?.{0,25}(experience|exp).{0,30}in\s+\w|experience.{0,15}in\s+\w.{0,30}\?/i.test(t))
-      return { key: 'skill_exp', value: String(yr), yr, pickRxs: [/no.{0,5}exp/i, ...expPickRxs(yr)] };
-
-    // ── Resume upload prompt — skip it, resume is uploaded elsewhere ──
-    if (/upload.{0,25}(your\s+)?resume|attach.{0,25}resume|resume.{0,25}upload|update.{0,25}resume/i.test(t))
-      return { key: 'resume_skip', value: "I'll do it later", pickRxs: [/later|skip|maybe|no\s+thanks|not\s+now/i] };
+      return { key: 'skill_exp', value: String(yr), yr, pickRxs: expPickRxs(yr) };
 
     // ── Data experience / Excel (data-profile answers only) ──
     if (/experience.{0,40}(data\b|excel)|data.{0,20}experience|advance.{0,10}excel|\bexcel\b.{0,20}(skill|exp|proficien)/i.test(t)
@@ -547,6 +543,26 @@
         { job_idx: S.huntIdx, job_total: S.huntTotal });
       status('Application submitted ✓');
       return;
+    }
+
+    // File input (shown after clicking "Upload resume" chip)
+    const fileInp = modal.querySelector('input[type="file"]');
+    if (fileInp && isVis(fileInp) && !fileInp.dataset.jfUploaded && S.ctx?.resume?.b64) {
+      try {
+        const bytes = Uint8Array.from(atob(S.ctx.resume.b64), c => c.charCodeAt(0));
+        const file  = new File([bytes], S.ctx.resume.name || 'resume.pdf', { type: 'application/pdf' });
+        const dt    = new DataTransfer();
+        dt.items.add(file);
+        fileInp.files = dt.files;
+        fileInp.dispatchEvent(new Event('change', { bubbles: true }));
+        fileInp.dataset.jfUploaded = '1';
+        huntLog('OK', 'Resume uploaded to chatbot file input', { job_idx: S.huntIdx, job_total: S.huntTotal });
+        status('Resume uploaded ✓');
+        await sleep(1000);
+      } catch (e) {
+        huntLog('ERR', `Resume upload: ${e.message}`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+      }
+      S.running = false; return;
     }
 
     const inp      = findChatInput(modal);
