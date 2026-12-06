@@ -767,6 +767,9 @@
         }
         if (S.pendingClaude) {
           status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+          // Naukri DOM may not mutate while waiting — re-poll every 4s
+          clearTimeout(S.claudePollTimer);
+          S.claudePollTimer = setTimeout(() => { if (S.pendingClaude) fillChatbotStep(modal); }, 4000);
         } else {
           status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
           S.answeredQs.add(qKey); S.needs++;
@@ -789,6 +792,9 @@
           }
           if (S.pendingClaude) {
             status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+            // Naukri DOM may not mutate while waiting — re-poll every 4s
+            clearTimeout(S.claudePollTimer);
+            S.claudePollTimer = setTimeout(() => { if (S.pendingClaude) fillChatbotStep(modal); }, 4000);
           } else {
             status(`? No match: ${qText.slice(0, 60)}`);
             huntLog('WAIT', `Q: ${qText.slice(0, 55)} → NO MATCH (needs manual)`, { job_idx: S.huntIdx, job_total: S.huntTotal });
