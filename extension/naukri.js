@@ -1144,15 +1144,15 @@
   }
 
   // ── EAR (Early Access Roles) bulk "Share interest" ───────────────────
-  // Phase 1: on recommended-earjobs page — collect IDs, click first button
-  function earShareAll() {
+  // Phase 1: on recommended-earjobs page — collect IDs, store in extension storage, click first button
+  async function earShareAll() {
     const tuples = [...document.querySelectorAll('.tlc__tuple[data-job-id]')]
       .filter(t => t.querySelector('button.unshared'));
     if (!tuples.length) { alert('No unshared early-access jobs found on this page.'); return; }
 
     const ids = tuples.map(t => t.dataset.jobId);
-    sessionStorage.setItem('nf_ear_pending', JSON.stringify(ids.slice(1)));
-    sessionStorage.setItem('nf_ear_total',   String(ids.length));
+    // Use chrome.storage.local — survives same-tab navigation reliably
+    await chrome.storage.local.set({ nf_ear_pending: ids.slice(1), nf_ear_total: ids.length });
 
     // Click first button → page navigates to saveApply, Phase 2 picks up
     tuples[0].querySelector('button.unshared').click();
@@ -1160,13 +1160,11 @@
 
   // Phase 2: on /myapply/saveApply page — read logstr, fetch all remaining IDs
   async function earHandleSaveApply() {
-    const pendingRaw = sessionStorage.getItem('nf_ear_pending');
-    if (!pendingRaw) return;
+    const { nf_ear_pending: ids, nf_ear_total: total } =
+      await chrome.storage.local.get(['nf_ear_pending', 'nf_ear_total']);
+    if (!ids?.length) return;
 
-    const ids   = JSON.parse(pendingRaw);
-    const total = Number(sessionStorage.getItem('nf_ear_total') || ids.length + 1);
-    sessionStorage.removeItem('nf_ear_pending');
-    sessionStorage.removeItem('nf_ear_total');
+    await chrome.storage.local.remove(['nf_ear_pending', 'nf_ear_total']);
 
     const params  = new URLSearchParams(window.location.search);
     const logstr  = params.get('logstr')   || '';
@@ -1204,9 +1202,9 @@
   });
 
   // Initial check: resume hunt if active, otherwise look for open modal
-  // EAR Phase 2: resume on saveApply page if we have pending IDs
-  if (location.pathname.startsWith('/myapply/saveApply') && sessionStorage.getItem('nf_ear_pending')) {
-    earHandleSaveApply();
+  // EAR Phase 2: on saveApply page, earHandleSaveApply checks storage and runs if pending
+  if (location.pathname.startsWith('/myapply/saveApply')) {
+    earHandleSaveApply(); // async — returns early if nothing pending
     return; // skip normal apply/hunt logic on this redirect page
   }
 
