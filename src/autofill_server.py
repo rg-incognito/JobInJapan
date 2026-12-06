@@ -420,29 +420,35 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
         f"\n\nIf options were given, reply with ONLY the exact option text that best fits."
         f" If free text, reply with ONLY the answer (no label, no quotes)."
     )
+    print(f"\033[36m[claude] → [{qid[:8]}] profile={name} | Q: {question[:70]}\033[0m", flush=True)
+    if options:
+        print(f"\033[36m[claude]   opts: {' | '.join(options[:6])}\033[0m", flush=True)
+    t0 = time.time()
     try:
         result = subprocess.run(
             [CLAUDE_CMD, "-p", prompt, "--model", "claude-haiku-5-5"],
             capture_output=True, text=True, timeout=45, encoding="utf-8",
         )
+        elapsed = round(time.time() - t0, 1)
         answer = (result.stdout or "").strip()
         if not answer:
-            print(f"[chatbot] Claude returned empty for [{qid[:8]}]: {result.stderr[:80]}", flush=True)
+            err = (result.stderr or "").strip()[:120]
+            print(f"\033[31m[claude] ✗ [{qid[:8]}] empty reply in {elapsed}s — stderr: {err}\033[0m", flush=True)
             return
-        # Write answer
         data = {}
         if CHATBOT_ANSWERS.exists():
             try: data = json.loads(CHATBOT_ANSWERS.read_text(encoding="utf-8"))
             except Exception: data = {}
         data[qid] = answer
         CHATBOT_ANSWERS.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-        print(f"[chatbot] A [{qid[:8]}] → {answer[:70]}", flush=True)
+        print(f"\033[32m[claude] ✓ [{qid[:8]}] {elapsed}s → \"{answer[:70]}\"\033[0m", flush=True)
     except subprocess.TimeoutExpired:
-        print(f"[chatbot] Claude timeout [{qid[:8]}]", flush=True)
+        print(f"\033[31m[claude] ✗ [{qid[:8]}] TIMEOUT after 45s — claude took too long\033[0m", flush=True)
     except FileNotFoundError:
-        print("[chatbot] `claude` not in PATH — install Claude CLI to enable auto-answering", flush=True)
+        print(f"\033[31m[claude] ✗ claude not found at: {CLAUDE_CMD}\033[0m", flush=True)
+        print(f"\033[31m[claude]   Make sure Claude CLI is installed and in PATH\033[0m", flush=True)
     except Exception as e:
-        print(f"[chatbot] Error answering [{qid[:8]}]: {e}", flush=True)
+        print(f"\033[31m[claude] ✗ [{qid[:8]}] error: {e}\033[0m", flush=True)
 
 
 def save_chatbot_question(body):
@@ -461,7 +467,8 @@ def save_chatbot_question(body):
         except Exception: items = []
     items.append(q)
     CHATBOT_NEEDS.write_text(json.dumps(items, indent=1, ensure_ascii=False), encoding="utf-8")
-    print(f"[chatbot] Q [{qid[:8]}] {q['question'][:60]}", flush=True)
+    kind = "chips" if q["options"] else "text"
+    print(f"\033[90m[chatbot] received [{qid[:8]}] type={kind} | {q['question'][:70]}\033[0m", flush=True)
     # Answer asynchronously via Claude CLI
     t = threading.Thread(target=_claude_answer_question,
                          args=(qid, q["question"], q["options"], q["job_id"]),
@@ -485,7 +492,7 @@ def get_chatbot_answer(qid):
             items = json.loads(CHATBOT_NEEDS.read_text(encoding="utf-8"))
             CHATBOT_NEEDS.write_text(json.dumps([i for i in items if i.get("id") != qid], indent=1, ensure_ascii=False), encoding="utf-8")
         except Exception: pass
-    print(f"[chatbot] A [{qid[:8]}] delivered: {str(answer)[:60]}", flush=True)
+    print(f"\033[32m[chatbot] delivered [{qid[:8]}] → \"{str(answer)[:60]}\"\033[0m", flush=True)
     return answer
 
 
@@ -613,5 +620,16 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"JobFill server on http://127.0.0.1:{PORT}")
+    print("=" * 55)
+    print(f"  JobFill server  →  http://127.0.0.1:{PORT}")
+    print(f"  claude CLI      →  {CLAUDE_CMD}")
+    try:
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        print(f"  active profile  →  {cfg.get('active_profile', '(none)')}")
+    except Exception:
+        pass
+    print("=" * 55)
+    print("  Watching for chatbot questions from the extension…")
+    print("  Colors:  \033[36mcyan\033[0m = question in  |  \033[32mgreen\033[0m = answer out  |  \033[31mred\033[0m = error")
+    print("=" * 55)
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
