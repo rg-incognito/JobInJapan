@@ -30,12 +30,12 @@ PORT = 8765
 # Resolve claude CLI once at startup — try PATH first, then known install locations
 def _find_claude() -> str:
     import shutil
-    if shutil.which("claude"):
-        return "claude"
+    full = shutil.which("claude")
+    if full:
+        return full  # full path e.g. C:\Users\rohit\.local\bin\claude.exe
     for p in [
         Path.home() / ".local" / "bin" / "claude.exe",
         Path.home() / ".local" / "bin" / "claude",
-        Path("C:/Users") / Path.home().name / ".local" / "bin" / "claude.exe",
     ]:
         if p.exists():
             return str(p)
@@ -632,4 +632,11 @@ if __name__ == "__main__":
     print("  Watching for chatbot questions from the extension…")
     print("  Colors:  \033[36mcyan\033[0m = question in  |  \033[32mgreen\033[0m = answer out  |  \033[31mred\033[0m = error")
     print("=" * 55)
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    except OSError as e:
+        print(f"\n\033[31m[ERROR] Cannot bind to port {PORT}: {e}\033[0m")
+        print(f"\033[31m        Another server is already running. Kill it first:\033[0m")
+        print(f"\033[31m        taskkill /F /IM python.exe\033[0m")
+        sys.exit(1)
+    srv.serve_forever()
