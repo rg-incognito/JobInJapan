@@ -14,7 +14,7 @@ Endpoints (only reachable from the extension: requests carrying a web-page Origi
                 Short / choice answers -> data/learned.json (reused on every form, exact question match).
                 Long free text or questions naming the company -> applications/<id>/answers.json only.
 """
-import base64, csv, json, re, subprocess, sys, threading, time, uuid as _uuid
+import base64, collections, csv, json, re, subprocess, sys, threading, time, uuid as _uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -23,6 +23,27 @@ from urllib.parse import urlparse
 _ANSI = {'INFO': '\033[0m', 'OK': '\033[32m', 'SKIP': '\033[33m',
          'ERR': '\033[31m', 'Q': '\033[36m', 'WAIT': '\033[90m'}
 _RESET = '\033[0m'
+
+# ── In-memory log ring buffer (server + extension logs, max 300 entries) ──────
+_LOG_BUF: collections.deque = collections.deque(maxlen=300)
+_LOG_LOCK = threading.Lock()
+_LOG_SEQ  = 0
+
+def _add_log(source: str, level: str, msg: str, extra: dict = None):
+    """Append an entry to the in-memory log buffer (thread-safe)."""
+    global _LOG_SEQ
+    entry = {
+        "ts":  time.strftime('%H:%M:%S'),
+        "source": source,   # 'server' or 'extension'
+        "level": level,
+        "msg": msg,
+    }
+    if extra:
+        entry.update({k: v for k, v in extra.items() if v is not None})
+    with _LOG_LOCK:
+        _LOG_SEQ += 1
+        entry["seq"] = _LOG_SEQ
+        _LOG_BUF.append(entry)
 
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8765
@@ -562,6 +583,8 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
             print(f"\033[33m[cache] write error: {ce}\033[0m", flush=True)
         flag_warn = " ⚠ flagged" if _is_flagged(answer) else ""
         print(f"\033[32m[claude] ✓ [{qid[:8]}] {elapsed}s → \"{answer[:70]}\"{flag_warn}\033[0m", flush=True)
+        _add_log('server', 'OK' if not _is_flagged(answer) else 'WAIT',
+                 f"Claude [{qid[:8]}] {elapsed}s → \"{answer[:60]}\"{flag_warn}")
     except subprocess.TimeoutExpired:
         print(f"\033[31m[claude] ✗ [{qid[:8]}] TIMEOUT after 45s — claude took too long\033[0m", flush=True)
     except FileNotFoundError:
@@ -600,8 +623,11 @@ def save_chatbot_question(body):
         data[qid] = cached_ans
         CHATBOT_ANSWERS.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
         print(f"\033[32m[cache] ✓ [{qid[:8]}] | {q['question'][:60]} → \"{cached_ans[:50]}\"\033[0m", flush=True)
+        _add_log('server', 'OK', f"Cache hit → \"{cached_ans[:55]}\"",
+                 {"question": q['question'][:80]})
         return qid
     print(f"\033[90m[chatbot] [{qid[:8]}] type={kind} | {q['question'][:70]}\033[0m", flush=True)
+    _add_log('server', 'WAIT', f"→ Claude [{qid[:8]}] | {q['question'][:70]}")
     # Answer asynchronously via Claude CLI
     t = threading.Thread(target=_claude_answer_question,
                          args=(qid, q["question"], q["options"], q["job_id"]),
@@ -642,12 +668,121 @@ def hunt_log(body):
     # Truncate very long messages in terminal but save full HTML to file
     display_msg = msg[:300] + '…' if len(msg) > 300 else msg
     print(f'{color}{ts} {prefix}{tpart} {display_msg}{_RESET}', flush=True)
+    # Also add to the in-memory log buffer so the /logs page can show extension events
+    _add_log('extension', level, f"{prefix}{tpart} {msg[:200]}",
+             {"job_idx": idx, "job_total": total, "job_title": title})
     if body.get('html'):
         log_dir = ROOT / 'data' / 'logs'
         log_dir.mkdir(parents=True, exist_ok=True)
         fname = log_dir / f'chatbot_debug_{time.strftime("%H%M%S")}.html'
         fname.write_text(body['html'], encoding='utf-8')
         print(f'{_ANSI["INFO"]}{ts} {prefix} HTML saved → {fname.name}{_RESET}', flush=True)
+
+
+_LOGS_PAGE_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Logs</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:12px/1.4 'Consolas','Courier New',monospace;background:#0a0f1a;color:#cbd5e1;padding:16px}
+h1{font:600 15px system-ui,sans-serif;color:#f1f5f9;margin-bottom:4px}
+.sub{font:12px system-ui;color:#64748b;margin-bottom:12px}
+.sub a{color:#38bdf8;text-decoration:none}
+.toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap}
+.filter-btn{font:11px system-ui;border:1px solid #334155;border-radius:5px;padding:3px 10px;
+  cursor:pointer;background:#1e293b;color:#94a3b8}
+.filter-btn.on{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
+.pause-btn{font:11px system-ui;border:0;border-radius:5px;padding:4px 12px;cursor:pointer;
+  background:#1e3a5f;color:#93c5fd;margin-left:auto}
+.pause-btn.paused{background:#78350f;color:#fde68a}
+.search{padding:4px 10px;background:#1e293b;border:1px solid #334155;border-radius:5px;
+  color:#e2e8f0;font:12px 'Consolas',monospace;outline:none;width:200px}
+#log{height:calc(100vh - 110px);overflow-y:auto;border:1px solid #1e293b;border-radius:6px;padding:6px}
+.row{padding:2px 4px;border-radius:3px;display:flex;gap:8px;align-items:baseline}
+.row:hover{background:#111f35}
+.ts{color:#334155;white-space:nowrap;min-width:60px}
+.src{font:10px system-ui;border-radius:3px;padding:1px 5px;white-space:nowrap;min-width:68px;text-align:center}
+.src-server{background:#1e3a5f;color:#93c5fd}
+.src-extension{background:#164e63;color:#67e8f9}
+.msg{word-break:break-word;flex:1}
+.OK{color:#22c55e}.WAIT{color:#fb923c}.ERR{color:#f87171}.Q{color:#38bdf8}
+.INFO{color:#64748b}.SKIP{color:#a78bfa}
+.empty{color:#334155;text-align:center;padding:40px;font:13px system-ui}
+</style>
+</head>
+<body>
+<h1>Live Logs</h1>
+<div class="sub">
+  Server + Extension &middot; auto-refreshes every 2s &nbsp;&middot;&nbsp;
+  <a href="/logs">clear view</a> &nbsp;&middot;&nbsp;
+  <a href="/review">Q&amp;A cache</a>
+</div>
+<div class="toolbar">
+  <button class="filter-btn on" data-src="all"   onclick="setFilter('all',this)">All</button>
+  <button class="filter-btn"   data-src="server"    onclick="setFilter('server',this)">Server</button>
+  <button class="filter-btn"   data-src="extension" onclick="setFilter('extension',this)">Extension</button>
+  <input  class="search" id="search" placeholder="search…" oninput="render()">
+  <button class="pause-btn" id="pbtn" onclick="togglePause()">⏸ Pause</button>
+</div>
+<div id="log"><div class="empty" id="empty">Waiting for logs…</div></div>
+<script>
+let rows = [], seq = 0, paused = false, srcFilter = 'all';
+const LEVEL_COLOR = {OK:'OK',WAIT:'WAIT',ERR:'ERR',Q:'Q',INFO:'INFO',SKIP:'SKIP'};
+async function poll() {
+  if (paused) return;
+  try {
+    const r = await fetch('/log_stream?since=' + seq);
+    if (!r.ok) return;
+    const { entries, seq: newSeq } = await r.json();
+    if (entries && entries.length) {
+      rows.push(...entries);
+      if (rows.length > 500) rows = rows.slice(-500);
+      seq = newSeq;
+      render();
+    }
+  } catch {}
+}
+function render() {
+  const q = (document.getElementById('search').value || '').toLowerCase();
+  const filtered = rows.filter(e =>
+    (srcFilter === 'all' || e.source === srcFilter) &&
+    (!q || e.msg.toLowerCase().includes(q) || (e.question||'').toLowerCase().includes(q))
+  );
+  const log = document.getElementById('log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const empty = document.getElementById('empty');
+  if (!filtered.length) { empty.style.display = ''; log.innerHTML = ''; log.appendChild(empty); return; }
+  empty.style.display = 'none';
+  log.innerHTML = filtered.map(e => {
+    const lvl = LEVEL_COLOR[e.level] || 'INFO';
+    return '<div class="row">'
+      + '<span class="ts">' + esc(e.ts) + '</span>'
+      + '<span class="src src-' + esc(e.source) + '">' + esc(e.source) + '</span>'
+      + '<span class="msg ' + lvl + '">' + esc(e.msg) + (e.question ? ' <span style="color:#475569">← ' + esc(e.question.slice(0,60)) + '</span>' : '') + '</span>'
+      + '</div>';
+  }).join('');
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function setFilter(src, btn) {
+  srcFilter = src;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('on', b === btn));
+  render();
+}
+function togglePause() {
+  paused = !paused;
+  const btn = document.getElementById('pbtn');
+  btn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+  btn.classList.toggle('paused', paused);
+}
+setInterval(poll, 2000);
+poll();
+</script>
+</body>
+</html>"""
 
 
 _REVIEW_PAGE_HTML = """<!doctype html>
@@ -829,7 +964,8 @@ class H(BaseHTTPRequestHandler):
                 or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer") \
                 or self.path.startswith("/profiles") or self.path.startswith("/active_profile") \
                 or self.path.startswith("/switch_profile") or self.path.startswith("/active_profile_data") \
-                or self.path.startswith("/review") or self.path.startswith("/qa_"):
+                or self.path.startswith("/review") or self.path.startswith("/qa_") \
+                or self.path.startswith("/logs") or self.path.startswith("/log_stream"):
             return True
         if origin and not origin.startswith("chrome-extension://") \
                 and not origin.startswith("http://127.0.0.1"):  # web pages may not read profile
@@ -860,7 +996,8 @@ class H(BaseHTTPRequestHandler):
             self.send_response(403); self.end_headers(); return
         if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
                 or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer") \
-                or self.path.startswith("/qa_") or self.path.startswith("/review"):
+                or self.path.startswith("/qa_") or self.path.startswith("/review") \
+                or self.path.startswith("/logs") or self.path.startswith("/log_stream"):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
@@ -892,6 +1029,16 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/active_profile"):
             _, active = list_profiles()
             return self._send(200, {"active": active})
+        if self.path.startswith("/log_stream"):
+            from urllib.parse import parse_qs, urlparse as _up
+            since = int(parse_qs(_up(self.path).query).get("since", ["0"])[0])
+            with _LOG_LOCK:
+                buf = list(_LOG_BUF)
+            entries = [e for e in buf if e.get("seq", 0) > since]
+            seq_max = buf[-1].get("seq", 0) if buf else 0
+            return self._send(200, {"entries": entries, "seq": seq_max}, cors=True)
+        if self.path.startswith("/logs"):
+            return self._send_html(_LOGS_PAGE_HTML)
         if self.path.startswith("/qa_list"):
             _, profile = list_profiles()
             cache = _load_qa_cache()

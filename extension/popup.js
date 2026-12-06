@@ -107,6 +107,10 @@ $("qarev").addEventListener("click", () => {
   chrome.tabs.create({ url: "http://127.0.0.1:8765/review" });
   window.close();
 });
+$("logs").addEventListener("click", () => {
+  chrome.tabs.create({ url: "http://127.0.0.1:8765/logs" });
+  window.close();
+});
 $("shareall").addEventListener("click", () => inTab("share_all"));
 
 // Hunt button: show/hide based on current hunt state

@@ -224,17 +224,32 @@
     return null;
   }
 
+  // ── Full mouse-event simulation (Naukri React handlers need mousedown + mouseup + click) ──
+  function simulateClick(el) {
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest' });
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ev = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy };
+    el.dispatchEvent(new MouseEvent('mouseover',  { ...ev, bubbles: true }));
+    el.dispatchEvent(new MouseEvent('mouseenter', { ...ev, bubbles: false }));
+    el.dispatchEvent(new MouseEvent('mousedown',  ev));
+    el.dispatchEvent(new MouseEvent('mouseup',    ev));
+    el.dispatchEvent(new MouseEvent('click',      ev));
+  }
+
   // ── React-compatible input setter ──────────────────────────────────────
   function setVal(el, val) {
     if (el.contentEditable === 'true') {
       el.focus();
-      // selectAll + insertText is the most browser-native path — React intercepts these events
+      // Clear existing content first, then insert — execCommand is most React-compatible
       const sel = window.getSelection();
       const range = document.createRange();
       range.selectNodeContents(el);
       sel.removeAllRanges();
       sel.addRange(range);
-      const ok = document.execCommand('insertText', false, val);
+      let ok = false;
+      try { ok = document.execCommand('insertText', false, val); } catch {}
       if (!ok || !el.textContent.trim()) {
         // execCommand blocked (non-user-initiated context) — set directly + fire events
         el.textContent = val;
@@ -307,6 +322,7 @@
     <div style="display:flex;gap:5px">
       <button class="btn" id="rfill" title="Refill">↺</button>
       <button class="btn sec" id="qarev" title="Review Q&amp;A cache">📋</button>
+      <button class="btn sec" id="logsBtn" title="Live logs">📜</button>
       <button class="btn sec" id="tog">–</button>
     </div>
   </div>
@@ -327,7 +343,8 @@
     S._pnl = S.panelShadow.getElementById('pnl');
 
     S.panelShadow.getElementById('rfill').onclick = () => detectAndFill(true);
-    S.panelShadow.getElementById('qarev').onclick = () => window.open('http://127.0.0.1:8765/review', '_blank');
+    S.panelShadow.getElementById('qarev').onclick   = () => window.open('http://127.0.0.1:8765/review', '_blank');
+    S.panelShadow.getElementById('logsBtn').onclick = () => window.open('http://127.0.0.1:8765/logs', '_blank');
     S.panelShadow.getElementById('tog').onclick   = () => {
       S._pnl.classList.toggle('min');
       S.panelShadow.getElementById('tog').textContent = S._pnl.classList.contains('min') ? '+' : '–';
@@ -517,10 +534,23 @@
   // After clicking a chip, check if a Save button became enabled (ssrc/mcc radio-style).
   // chatbot_Chip divs self-submit; ssrc/mcc labels require a Save click.
   async function clickChipAndSave(modal, chip) {
-    chip.click();
-    await sleep(400);
+    // For label chips (ssrc__label / mcc__label): check the hidden radio/checkbox input directly
+    // so React sees the checked state change before the click bubbles
+    const hiddenInp = chip.querySelector('input[type="radio"],input[type="checkbox"]');
+    if (hiddenInp) {
+      hiddenInp.checked = true;
+      hiddenInp.dispatchEvent(new Event('change', { bubbles: true }));
+      hiddenInp.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    }
+    // Always also fire the full mouse sequence on the chip element itself
+    simulateClick(chip);
+    await sleep(600);
     const save = findSendBtn(modal);
-    if (save) { await sleep(100); save.click(); }
+    if (save) {
+      await sleep(100);
+      simulateClick(save);
+      await sleep(300);
+    }
   }
 
   function getLastBotMessage(modal) {
@@ -718,10 +748,12 @@
               const { type } = S.pendingClaude;
               S.pendingClaude = null;
               if (type === 'chips') {
-                const lo = answer.toLowerCase();
-                const matched = chips.find(c => norm(c.textContent).toLowerCase() === lo)
-                             || chips.find(c => norm(c.textContent).toLowerCase().includes(lo))
-                             || chips.find(c => lo.includes(norm(c.textContent).toLowerCase()));
+                const lo = norm(answer).toLowerCase();  // normalize first — Claude may add trailing whitespace/newline
+                const matched = chips.find(c => low(c.textContent) === lo)
+                             || chips.find(c => low(c.textContent).includes(lo))
+                             || chips.find(c => lo.includes(low(c.textContent)))
+                             // fuzzy: answer starts with chip text (e.g. "yes, i agree" → "yes" chip)
+                             || chips.find(c => lo.startsWith(low(c.textContent)));
                 if (matched) {
                   await sleep(200);
                   await clickChipAndSave(modal, matched);
@@ -828,24 +860,34 @@
 
         let sent = false;
         if (btn) {
-          btn.click();
-          await sleep(400);
+          simulateClick(btn);
+          await sleep(500);
           // Verify: if CE still has text the click did nothing → try Enter
           const ceAfter = (inp.contentEditable === 'true' ? inp.textContent : inp.value || '').trim();
           if (!ceAfter) {
             sent = true;
-            huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Save sent`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+            huntLog('Q', `Q: ${qText.slice(0,55)} → text "${val}" → Send clicked`, { job_idx: S.huntIdx, job_total: S.huntTotal });
           } else {
-            huntLog('WAIT', `Q: ${qText.slice(0,55)} → Save clicked but CE not cleared — trying Enter`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+            huntLog('WAIT', `Q: ${qText.slice(0,55)} → Send clicked but input not cleared — trying Enter`, { job_idx: S.huntIdx, job_total: S.huntTotal });
           }
         }
         if (!sent) {
-          inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, composed: true }));
-          await sleep(100);
-          inp.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', keyCode: 13, bubbles: true }));
-          await sleep(400);
+          // Enter keydown → keypress → keyup on the contenteditable element
+          ['keydown','keypress','keyup'].forEach(type => {
+            inp.dispatchEvent(new KeyboardEvent(type, {
+              key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
+              bubbles: true, cancelable: true, composed: true,
+            }));
+          });
+          await sleep(500);
           const ceAfterEnter = (inp.contentEditable === 'true' ? inp.textContent : inp.value || '').trim();
-          huntLog('Q', `Q: ${qText.slice(0,55)} → Enter fallback → CE "${ceAfterEnter || 'cleared'}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          huntLog('Q', `Q: ${qText.slice(0,55)} → Enter fallback → input "${ceAfterEnter || 'cleared'}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          sent = !ceAfterEnter;
+        }
+        // Last resort: find and simulateClick the sendMsg button directly (class-based, bypasses disabled check)
+        if (!sent) {
+          const rawSend = modal.querySelector('.sendMsg') || modal.querySelector('[class*="sendMsg"]');
+          if (rawSend) { simulateClick(rawSend); await sleep(400); }
         }
 
         S.answeredQs.add(qKey);
