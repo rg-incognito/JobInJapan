@@ -450,7 +450,7 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
         f"Education:\n"
         f"  Degree: {degree}\n"
         f"  Institution: {school}\n"
-        f"  Duration: {start_yr} – {grad_mo} {grad_yr}\n"
+        f"  Duration: {start_yr} – {grad_mo} {grad_yr} (COMPLETED)\n"
         f"  Field: Computer Science / Data & Analytics\n\n"
         f"Work experience ({yr} years total):\n"
         f"  Current: {title} at {employer} (Pune)\n"
@@ -475,7 +475,7 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
         f"  - For notice period: 90 days / 3 months\n"
         f"  - For relocation: Yes, open to relocation within India\n"
         f"  - For immediate joiner: No, 90 days notice\n"
-        f"  - For professional certifications: None currently, pursuing MCA\n"
+        f"  - For professional certifications: None beyond MCA degree\n"
         f"  - For years of relevant experience: ~3 years\n"
     )
 
