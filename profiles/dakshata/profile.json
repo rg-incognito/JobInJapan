@@ -2,7 +2,7 @@
   "legal_name": "Dakshata Patil",
   "date_of_birth": "2002-12-11",
   "passport": {
-    "valid": null,
+    "valid": true,
     "expires_approx": null
   },
   "previous_visas": "none",
@@ -11,7 +11,7 @@
   "location": "Pune, Maharashtra, India",
   "email": "dakshatapatil.work@gmail.com",
   "phone": "+91 9359959400",
-  "linkedin": "https://www.linkedin.com/in/dakshata-patil",
+  "linkedin": "https://www.linkedin.com/in/dakshata-patil-00a5782bb/",
   "github": "",
   "current_ctc_inr_lpa": {
     "fixed": 4.8,

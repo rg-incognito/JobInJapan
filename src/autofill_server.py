@@ -403,46 +403,98 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
         profile = json.loads((pdir / "profile.json").read_text(encoding="utf-8"))
     except Exception:
         profile = {}
-    name     = profile.get("legal_name", "the applicant")
-    title    = profile.get("current_title", "")
-    employer = profile.get("current_employer", "")
-    yr       = profile.get("years_experience", "")
-    city     = profile.get("city", "")
-    edu      = profile.get("education", {})
-    degree   = edu.get("degree", "")
-    school   = edu.get("school_short") or edu.get("school", "")
-    grad_yr  = edu.get("end_year", "")
-    notice   = profile.get("notice_period_days", "")
-    ctc      = profile.get("current_ctc_lpa", "")
-    exp_ctc  = profile.get("expected_ctc_lpa", "")
-    gender   = profile.get("gender", "")
+    name        = profile.get("legal_name", "the applicant")
+    title       = profile.get("current_title", "")
+    employer    = profile.get("current_employer", "")
+    yr          = profile.get("years_experience", "")
+    city        = profile.get("city", "")
+    nationality = profile.get("nationality", "Indian")
+    passport    = profile.get("passport", {}).get("valid", False)
+    linkedin    = profile.get("linkedin", "")
+    edu         = profile.get("education", {})
+    degree      = edu.get("degree", "")
+    school      = edu.get("school_short") or edu.get("school", "")
+    grad_yr     = edu.get("end_year", "")
+    grad_mo     = edu.get("end_month", "")
+    start_yr    = edu.get("start_year", "")
+    notice      = profile.get("notice_period_days", "")
+    ctc         = profile.get("current_ctc_lpa", "")
+    exp_ctc     = profile.get("expected_ctc_lpa", "")
+    gender      = profile.get("gender", "")
+    dob         = profile.get("date_of_birth", "")
+    pan         = profile.get("pan", "")
+
+    # Derive current age from DOB
+    age_str = ""
+    if dob:
+        try:
+            from datetime import date as _date
+            bd = _date.fromisoformat(dob)
+            today = _date.today()
+            age = today.year - bd.year - ((today.month, today.day) < (bd.month, bd.day))
+            age_str = f"{age} years old"
+        except Exception:
+            pass
 
     profile_block = (
         f"Name: {name}\n"
-        f"Current role: {title} at {employer}\n"
-        f"Total experience: {yr} years\n"
-        f"Education: {degree} from {school} (graduating/graduated {grad_yr})\n"
-        f"Location: {city}\n"
-        f"Notice period: {notice} days\n"
-        f"Current CTC: {ctc} LPA\n"
-        f"Expected CTC: {exp_ctc} LPA\n"
-        f"Gender: {gender}"
+        f"Gender: {gender}\n"
+        f"Date of birth: {dob} ({age_str})\n"
+        f"Nationality: {nationality} (Indian citizen)\n"
+        f"Has valid passport: {'Yes' if passport else 'No'}\n"
+        f"Work authorization: Currently authorised to work in India only. "
+        f"For any job OUTSIDE India, requires employer visa sponsorship. "
+        f"Has Indian passport so can apply for work visas abroad.\n"
+        f"Location: {city}, Maharashtra, India\n"
+        f"LinkedIn: {linkedin}\n\n"
+        f"Education:\n"
+        f"  Degree: {degree}\n"
+        f"  Institution: {school}\n"
+        f"  Duration: {start_yr} – {grad_mo} {grad_yr}\n"
+        f"  Field: Computer Science / Data & Analytics\n\n"
+        f"Work experience ({yr} years total):\n"
+        f"  Current: {title} at {employer} (Pune)\n"
+        f"  Specialisation: Varicent ICM/SPM (incentive compensation management), "
+        f"data modelling, Excel/Advanced Excel, formula writing, report building\n"
+        f"  Also familiar with: SQL, Python basics, data pipelines\n\n"
+        f"Job preferences:\n"
+        f"  Notice period: {notice} days (3 months)\n"
+        f"  Current CTC: {ctc} LPA\n"
+        f"  Expected CTC: {exp_ctc} LPA\n"
+        f"  PAN: {pan}\n"
+        f"  Open to: hybrid or on-site, relocate within India\n\n"
+        f"Key assumptions to use when answering:\n"
+        f"  - For work authorisation / visa questions for India jobs: 'Authorised to work'\n"
+        f"  - For work authorisation outside India: 'Will require visa sponsorship'\n"
+        f"  - For 'are you legally eligible to work': Yes (for India), 'will need sponsorship' (outside India)\n"
+        f"  - For gender: Female\n"
+        f"  - For fresher/experienced: Experienced\n"
+        f"  - For highest qualification: Master's degree (MCA)\n"
+        f"  - For current salary: 4.8 LPA\n"
+        f"  - For expected salary: 10 LPA\n"
+        f"  - For notice period: 90 days / 3 months\n"
+        f"  - For relocation: Yes, open to relocation within India\n"
+        f"  - For immediate joiner: No, 90 days notice\n"
+        f"  - For professional certifications: None currently, pursuing MCA\n"
+        f"  - For years of relevant experience: ~3 years\n"
     )
 
     opts_str = ""
     if options:
-        opts_str = f"\nOptions (pick one EXACTLY as written): {' | '.join(options[:10])}"
+        opts_str = f"\nOptions (pick one EXACTLY as written, no rephrasing): {' | '.join(options[:10])}"
 
     prompt = (
-        f"You are a form-filling assistant. Do NOT use any tools or read any files.\n"
-        f"All information you need is provided below. Output ONLY the answer — no explanation, no reasoning.\n\n"
-        f"Applicant profile:\n{profile_block}\n"
+        f"You are a job-application form-filling assistant. Do NOT use any tools or read any files.\n"
+        f"All information you need is provided in the applicant profile below.\n"
+        f"Output ONLY the answer — no explanation, no preamble, no reasoning.\n\n"
+        f"=== APPLICANT PROFILE ===\n{profile_block}\n"
         f"{opts_str}\n\n"
         f"Question: {question}\n\n"
         f"Rules:\n"
-        f"- If options given: reply with ONLY the exact option text that best fits the profile above.\n"
-        f"- If free text: reply with a short, truthful answer (1-2 sentences max) based on the profile.\n"
-        f"- Never say you cannot answer. If truly unknown, pick the most neutral/generic option or write a brief generic answer."
+        f"- Options given → reply with ONLY the exact option text that best fits.\n"
+        f"- Free text → reply with 1-2 sentences max, truthful, using the profile above.\n"
+        f"- Use the 'Key assumptions' section to answer standard form questions confidently.\n"
+        f"- Never say you cannot answer or that information is unavailable."
     )
     print(f"\033[36m[claude] → [{qid[:8]}] profile={name} | Q: {question[:70]}\033[0m", flush=True)
     if options:
