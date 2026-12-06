@@ -27,6 +27,23 @@ _RESET = '\033[0m'
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8765
 
+# Resolve claude CLI once at startup — try PATH first, then known install locations
+def _find_claude() -> str:
+    import shutil
+    if shutil.which("claude"):
+        return "claude"
+    for p in [
+        Path.home() / ".local" / "bin" / "claude.exe",
+        Path.home() / ".local" / "bin" / "claude",
+        Path("C:/Users") / Path.home().name / ".local" / "bin" / "claude.exe",
+    ]:
+        if p.exists():
+            return str(p)
+    return "claude"  # will fail at call time with a clear FileNotFoundError
+
+CLAUDE_CMD = _find_claude()
+print(f"[server] claude CLI: {CLAUDE_CMD}", flush=True)
+
 
 def active_profile_dir() -> Path:
     """Return the directory for the currently active profile (profiles/<name>/ or data/ as fallback)."""
@@ -405,7 +422,7 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
     )
     try:
         result = subprocess.run(
-            ["claude", "-p", prompt, "--model", "claude-haiku-5-5"],
+            [CLAUDE_CMD, "-p", prompt, "--model", "claude-haiku-5-5"],
             capture_output=True, text=True, timeout=45, encoding="utf-8",
         )
         answer = (result.stdout or "").strip()

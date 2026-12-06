@@ -278,50 +278,100 @@
     S.panelRoot = document.createElement('div');
     S.panelRoot.id = '__naukrifill_host';
     S.panelRoot.style.cssText =
-      'all:initial;position:fixed;right:14px;bottom:80px;z-index:2147483647;pointer-events:auto';
+      'all:initial;position:fixed;right:14px;bottom:80px;z-index:2147483647;pointer-events:auto;user-select:none';
     S.panelShadow = S.panelRoot.attachShadow({ mode: 'closed' });
-    (document.body || document.documentElement).appendChild(S.panelRoot);
-  }
-
-  function renderPanel(msg) {
-    if (!S.panelShadow) return;
     S.panelShadow.innerHTML = `
 <style>
-  .w{font:12px/1.4 system-ui,sans-serif;background:#fff;color:#111;border:1px solid #d1d5db;
-     border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.18);width:260px;overflow:hidden}
-  .h{padding:8px 12px;background:#0f172a;color:#fff;display:flex;justify-content:space-between;align-items:center}
-  .ht{font-size:12px;font-weight:700}.hs{font-size:10px;color:#94a3b8;margin-top:1px}
-  .bd{padding:8px 12px}
-  .stats{display:flex;gap:16px;margin-bottom:6px}
-  .st .n{font-size:20px;font-weight:700;line-height:1}
-  .st .l{font-size:10px;color:#666;margin-top:1px}
-  .gn{color:#16a34a}.am{color:#d97706}
-  .msg{font-size:11px;color:#555;padding:4px 0;border-top:1px solid #f0f0f0;word-break:break-word;max-height:60px;overflow:hidden}
-  .btn{font:11px system-ui;border:0;border-radius:5px;padding:4px 9px;cursor:pointer;background:#2563eb;color:#fff}
-  .sec{background:#334155}
-  .min .bd{display:none}
+  .w{font:12px/1.4 system-ui,sans-serif;background:#1e293b;color:#e2e8f0;border:1px solid #334155;
+     border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.55);width:310px;overflow:hidden}
+  .h{padding:8px 12px;background:#0f172a;cursor:grab;display:flex;justify-content:space-between;align-items:center}
+  .h:active{cursor:grabbing}
+  .ht{font-size:12px;font-weight:700;color:#f1f5f9}
+  .hs{font-size:9px;color:#475569;margin-top:1px}
+  .bd{padding:8px 12px 4px}
+  .stats{display:flex;gap:16px;margin-bottom:4px}
+  .n{font-size:18px;font-weight:700;line-height:1}
+  .l{font-size:9px;color:#64748b;margin-top:1px}
+  .gn{color:#22c55e}.am{color:#f59e0b}
+  .msg{font-size:11px;color:#94a3b8;padding:4px 0 2px;word-break:break-word;min-height:14px}
+  .con{border-top:1px solid #334155;max-height:120px;overflow-y:auto;padding:4px 10px 6px;scroll-behavior:smooth}
+  .lg{font:10px/1.5 'Consolas','Courier New',monospace;white-space:pre-wrap;word-break:break-all;padding:0}
+  .OK{color:#22c55e}.Q{color:#38bdf8}.ERR{color:#f87171}.WAIT{color:#fb923c}.INFO{color:#64748b}
+  .btn{font:11px system-ui;border:0;border-radius:5px;padding:3px 8px;cursor:pointer;background:#1d4ed8;color:#fff;pointer-events:auto}
+  .sec{background:#1e3a5f}
+  .min .bd,.min .con{display:none}
 </style>
 <div class="w" id="pnl">
-  <div class="h">
-    <div><div class="ht">NaukriFill</div><div class="hs">JobFill for Naukri</div></div>
+  <div class="h" id="dh">
+    <div><div class="ht">NaukriFill</div><div class="hs">drag to move</div></div>
     <div style="display:flex;gap:5px">
       <button class="btn" id="rfill" title="Refill">↺</button>
-      <button class="btn sec" id="tog" title="Minimise">–</button>
+      <button class="btn sec" id="tog">–</button>
     </div>
   </div>
   <div class="bd">
     <div class="stats">
-      <div class="st"><div class="n gn">${S.filled}</div><div class="l">filled</div></div>
-      <div class="st"><div class="n am">${S.needs}</div><div class="l">need you</div></div>
+      <div><div class="n gn" id="cf">0</div><div class="l">filled</div></div>
+      <div><div class="n am" id="cn">0</div><div class="l">need you</div></div>
     </div>
-    <div class="msg" title="${msg.replace(/"/g, '&quot;')}">${msg.replace(/</g,'&lt;')}</div>
+    <div class="msg" id="sm">Ready</div>
   </div>
+  <div class="con" id="con"></div>
 </div>`;
+
+    S._sm  = S.panelShadow.getElementById('sm');
+    S._cf  = S.panelShadow.getElementById('cf');
+    S._cn  = S.panelShadow.getElementById('cn');
+    S._con = S.panelShadow.getElementById('con');
+    S._pnl = S.panelShadow.getElementById('pnl');
+
     S.panelShadow.getElementById('rfill').onclick = () => detectAndFill(true);
-    S.panelShadow.getElementById('tog').onclick   = () => S.panelShadow.getElementById('pnl').classList.toggle('min');
+    S.panelShadow.getElementById('tog').onclick   = () => {
+      S._pnl.classList.toggle('min');
+      S.panelShadow.getElementById('tog').textContent = S._pnl.classList.contains('min') ? '+' : '–';
+    };
+
+    // Draggable header
+    const dh = S.panelShadow.getElementById('dh');
+    let drag = false, ox = 0, oy = 0;
+    dh.addEventListener('mousedown', e => {
+      drag = true;
+      const r = S.panelRoot.getBoundingClientRect();
+      ox = e.clientX - r.left; oy = e.clientY - r.top;
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', e => {
+      if (!drag) return;
+      S.panelRoot.style.left   = Math.max(0, Math.min(e.clientX - ox, innerWidth  - 320)) + 'px';
+      S.panelRoot.style.top    = Math.max(0, Math.min(e.clientY - oy, innerHeight - 60))  + 'px';
+      S.panelRoot.style.right  = 'auto';
+      S.panelRoot.style.bottom = 'auto';
+    });
+    document.addEventListener('mouseup', () => { drag = false; });
+
+    (document.body || document.documentElement).appendChild(S.panelRoot);
   }
 
-  const status = msg => { if (S.panelShadow) renderPanel(msg); };
+  function renderPanel(msg) {
+    if (!S._sm) return;
+    S._sm.textContent = msg || '';
+    if (S._cf) S._cf.textContent = S.filled;
+    if (S._cn) S._cn.textContent = S.needs;
+  }
+
+  function appendPanelLog(level, msg) {
+    if (!S._con) return;
+    const ts = new Date().toLocaleTimeString('en', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const d  = document.createElement('div');
+    d.className = `lg ${level}`;
+    d.textContent = `${ts} ${msg}`;
+    d.title = msg;
+    S._con.appendChild(d);
+    while (S._con.children.length > 50) S._con.firstChild.remove();
+    S._con.scrollTop = S._con.scrollHeight;
+  }
+
+  const status = msg => { if (S._sm) renderPanel(msg); };
 
   // ── QUICK-APPLY FORM handler ────────────────────────────────────────────
   function getLabel(el) {
@@ -649,6 +699,14 @@
 
       // If Claude is currently answering this question, poll for the reply
       if (S.pendingClaude?.qKey === qKey) {
+        // Timeout: if Claude hasn't answered in 30s, give up and fall through to manual
+        if (Date.now() - (S.pendingClaude.ts || 0) > 30000) {
+          huntLog('ERR', `Claude timeout — ${qText.slice(0, 55)} needs manual answer`, { job_idx: S.huntIdx, job_total: S.huntTotal });
+          status(`⏰ Claude timed out — answer manually`);
+          S.pendingClaude = null;
+          S.answeredQs.add(qKey); S.needs++;
+          S.running = false; return;
+        }
         try {
           const r = await fetch(`http://127.0.0.1:8765/chatbot_answer?id=${encodeURIComponent(S.pendingClaude.id)}`);
           if (r.ok) {
@@ -703,7 +761,7 @@
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ question: qText, options: optLabels, type: 'chips', job_id: S.ctx?.job?.job_id || '' }),
             });
-            if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'chips' }; }
+            if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'chips', ts: Date.now() }; }
           } catch {}
         }
         if (S.pendingClaude) {
@@ -725,7 +783,7 @@
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ question: qText, options: [], type: 'text', job_id: S.ctx?.job?.job_id || '' }),
               });
-              if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'text' }; }
+              if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'text', ts: Date.now() }; }
             } catch {}
           }
           if (S.pendingClaude) {
@@ -945,13 +1003,14 @@
   const HUNT_MAX_JOBS = 15;
   const HUNT_STEP_MS  = 3500;
 
-  // Fire-and-forget log to terminal via autofill server (ANSI-coloured output)
+  // Fire-and-forget log to terminal + in-page panel console
   function huntLog(level, msg, extra = {}) {
     fetch('http://127.0.0.1:8765/hunt_log', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ level, msg, ...extra }),
     }).catch(() => {});
+    appendPanelLog(level, msg);
   }
 
   // Extract rough job title from Naukri job URL slug
