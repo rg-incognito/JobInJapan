@@ -769,7 +769,10 @@
                 // fall through to text fill below
               }
             } else {
+              // Answer not ready yet — re-schedule poll in 3s and exit
               status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+              clearTimeout(S.claudePollTimer);
+              S.claudePollTimer = setTimeout(() => { if (S.pendingClaude) fillChatbotStep(modal); }, 3000);
               S.running = false; return;
             }
           }
