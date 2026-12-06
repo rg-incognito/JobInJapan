@@ -576,6 +576,7 @@
   }
 
   async function fillChatbotStep(modal) {
+    if (S.submitted) return;   // already done — don't click buttons on the success screen
     if (S.running) return;
     S.running = true;
     try {
@@ -1171,7 +1172,7 @@
         await huntAdvance(await getHunt(), [...applied, location.href]);
         return;
       }
-      if (waited % 5000 === 0 && !findModal()) {
+      if (waited % 10000 === 0 && waited >= 10000 && !findModal()) {
         huntLog('WAIT', `Modal gone without submit at ${waited / 1000}s — advancing`, { job_idx: idx + 1, job_total: queue.length });
         await huntAdvance(await getHunt(), applied);
         return;
@@ -1299,10 +1300,10 @@
     if (e.data?.naukrifill === 'share_all')  earShareAll();
   });
 
-  // EAR Phase 2: on saveApply page
+  // EAR Phase 2: on saveApply page (no-op if EAR not active)
+  // Do NOT return — fall through to maybeResumeHunt() so hunt advances correctly
   if (location.pathname.startsWith('/myapply/saveApply')) {
     earHandleSaveApply();
-    return;
   }
 
   // EAR Phase 3: resume active share-all when landing on the listing page
