@@ -1143,53 +1143,57 @@
     initPanel(); renderPanel('Hunt stopped.');
   }
 
-  // ── EAR (Early Access Roles) bulk "Share interest" ───────────────────
-  // Phase 1: on recommended-earjobs page — collect IDs, store in extension storage, click first button
+  // ── EAR (Early Access Roles) bulk "Share interest" via navigation chain ──
+  // Server checks Sec-Fetch-Mode:navigate — fetch() can't fake it, so we
+  // chain real page navigations: each saveApply load shares one job then
+  // navigates to the next.
+
+  // Phase 1: on recommended-earjobs page — collect IDs, click first button
   async function earShareAll() {
     const tuples = [...document.querySelectorAll('.tlc__tuple[data-job-id]')]
       .filter(t => t.querySelector('button.unshared'));
     if (!tuples.length) { alert('No unshared early-access jobs found on this page.'); return; }
 
     const ids = tuples.map(t => t.dataset.jobId);
-    // Use chrome.storage.local — survives same-tab navigation reliably
-    await chrome.storage.local.set({ nf_ear_pending: ids.slice(1), nf_ear_total: ids.length });
-
-    // Click first button → page navigates to saveApply, Phase 2 picks up
+    // Store ALL ids + index; first button click handles ids[0] via React (gets correct logstr)
+    await chrome.storage.local.set({ nf_ear_ids: ids, nf_ear_idx: 0 });
     tuples[0].querySelector('button.unshared').click();
   }
 
-  // Phase 2: on /myapply/saveApply page — read logstr, fetch all remaining IDs
+  // Phase 2: runs on each saveApply page load — advance the chain
   async function earHandleSaveApply() {
-    const { nf_ear_pending: ids, nf_ear_total: total } =
-      await chrome.storage.local.get(['nf_ear_pending', 'nf_ear_total']);
+    const { nf_ear_ids: ids, nf_ear_idx: idx } =
+      await chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx']);
     if (!ids?.length) return;
 
-    await chrome.storage.local.remove(['nf_ear_pending', 'nf_ear_total']);
+    const total   = ids.length;
+    const nextIdx = (idx || 0) + 1;
 
-    const params  = new URLSearchParams(window.location.search);
-    const logstr  = params.get('logstr')   || '';
-    const appSrc  = params.get('applySrc') || 's2jlisting-0-F-0-1---';
-
-    // Toast
+    // Toast showing progress (idx = job just shared by this page load)
     const toast = document.createElement('div');
-    toast.style.cssText = 'position:fixed;top:16px;right:16px;background:#1a1a1a;color:#fff;padding:12px 18px;border-radius:8px;z-index:2147483647;font:14px/1.4 sans-serif;min-width:260px';
-    toast.textContent = `JobFill: sharing interest in ${ids.length} more jobs…`;
+    toast.style.cssText = 'position:fixed;top:16px;right:16px;background:#1a1a1a;color:#fff;padding:12px 18px;border-radius:8px;z-index:2147483647;font:14px/1.4 sans-serif;min-width:220px';
+    toast.textContent = `JobFill: ${idx + 1}/${total} shared…`;
     document.body?.appendChild(toast);
 
-    let done = 0;
-    for (const id of ids) {
-      try {
-        const url = `https://www.naukri.com/myapply/saveApply?strJobsarr=[${id}]&acpPageType=S2J&applytype=single&src=S2J&logstr=${encodeURIComponent(logstr)}&applySrc=${encodeURIComponent(appSrc)}`;
-        await fetch(url, { credentials: 'include', redirect: 'follow' });
-      } catch (_) {}
-      done++;
-      toast.textContent = `JobFill: ${done}/${ids.length} done…`;
-      await sleep(350);
+    if (nextIdx >= total) {
+      // All done — clean up and return to jobs page
+      await chrome.storage.local.remove(['nf_ear_ids', 'nf_ear_idx']);
+      toast.textContent = `JobFill ✓ All ${total} interests shared! Returning…`;
+      await sleep(1500);
+      location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
+      return;
     }
 
-    toast.textContent = `JobFill ✓ Shared interest in all ${total} jobs! Returning…`;
-    await sleep(1800);
-    location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
+    // Advance index then navigate for next job
+    await chrome.storage.local.set({ nf_ear_idx: nextIdx });
+    toast.textContent = `JobFill: ${idx + 1}/${total} done, loading next…`;
+    await sleep(400);
+
+    // Reuse logstr from this page's URL (session-scoped — valid for next apply)
+    const params = new URLSearchParams(location.search);
+    const logstr = params.get('logstr') || '';
+    const appSrc = `s2jlisting-${nextIdx}-F-0-1---`;
+    location.href = `https://www.naukri.com/myapply/saveApply?strJobsarr=[${ids[nextIdx]}]&acpPageType=S2J&applytype=single&src=S2J&logstr=${encodeURIComponent(logstr)}&applySrc=${encodeURIComponent(appSrc)}`;
   }
 
   // ── Manual triggers from popup ────────────────────────────────────────
