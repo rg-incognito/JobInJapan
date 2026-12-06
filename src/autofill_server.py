@@ -396,6 +396,34 @@ CHATBOT_NEEDS   = ROOT / "data" / "chatbot_needs.json"
 CHATBOT_ANSWERS = ROOT / "data" / "chatbot_answers.json"
 
 
+# ── QA cache helpers ──────────────────────────────────────────────────────────
+def _qa_cache_path() -> Path:
+    return active_profile_dir() / "qa_cache.json"
+
+def _normalize_q(q: str) -> str:
+    return re.sub(r'[^a-z0-9 ]+', ' ', q.lower()).strip()[:150]
+
+def _load_qa_cache() -> dict:
+    p = _qa_cache_path()
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+def _save_qa_cache(cache: dict):
+    _qa_cache_path().write_text(json.dumps(cache, indent=2, ensure_ascii=False), encoding="utf-8")
+
+def _is_flagged(answer: str) -> bool:
+    low = answer.lower()
+    return any(ph in low for ph in [
+        "i can't", "i cannot", "i don't", "i'm not", "not sure",
+        "unable to", "not available", "insufficient", "i have no",
+        "not in the", "nothing in", "no information",
+    ])
+
+
 def _claude_answer_question(qid: str, question: str, options: list, job_id: str):
     """Background thread: calls `claude -p` to answer a chatbot question, writes to chatbot_answers.json."""
     try:
@@ -517,7 +545,23 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
             except Exception: data = {}
         data[qid] = answer
         CHATBOT_ANSWERS.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-        print(f"\033[32m[claude] ✓ [{qid[:8]}] {elapsed}s → \"{answer[:70]}\"\033[0m", flush=True)
+        # Save to per-profile QA cache so the same question is never sent to Claude again
+        try:
+            nk = _normalize_q(question)
+            cache = _load_qa_cache()
+            cache[nk] = {
+                "question": question,
+                "answer": answer,
+                "options": options,
+                "ts": int(time.time()),
+                "source": "claude",
+                "flagged": _is_flagged(answer),
+            }
+            _save_qa_cache(cache)
+        except Exception as ce:
+            print(f"\033[33m[cache] write error: {ce}\033[0m", flush=True)
+        flag_warn = " ⚠ flagged" if _is_flagged(answer) else ""
+        print(f"\033[32m[claude] ✓ [{qid[:8]}] {elapsed}s → \"{answer[:70]}\"{flag_warn}\033[0m", flush=True)
     except subprocess.TimeoutExpired:
         print(f"\033[31m[claude] ✗ [{qid[:8]}] TIMEOUT after 45s — claude took too long\033[0m", flush=True)
     except FileNotFoundError:
@@ -544,7 +588,20 @@ def save_chatbot_question(body):
     items.append(q)
     CHATBOT_NEEDS.write_text(json.dumps(items, indent=1, ensure_ascii=False), encoding="utf-8")
     kind = "chips" if q["options"] else "text"
-    print(f"\033[90m[chatbot] received [{qid[:8]}] type={kind} | {q['question'][:70]}\033[0m", flush=True)
+    # Check QA cache first — skip Claude if we already know the answer
+    nk = _normalize_q(q["question"])
+    cache = _load_qa_cache()
+    if nk in cache:
+        cached_ans = cache[nk]["answer"]
+        data = {}
+        if CHATBOT_ANSWERS.exists():
+            try: data = json.loads(CHATBOT_ANSWERS.read_text(encoding="utf-8"))
+            except Exception: data = {}
+        data[qid] = cached_ans
+        CHATBOT_ANSWERS.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(f"\033[32m[cache] ✓ [{qid[:8]}] | {q['question'][:60]} → \"{cached_ans[:50]}\"\033[0m", flush=True)
+        return qid
+    print(f"\033[90m[chatbot] [{qid[:8]}] type={kind} | {q['question'][:70]}\033[0m", flush=True)
     # Answer asynchronously via Claude CLI
     t = threading.Thread(target=_claude_answer_question,
                          args=(qid, q["question"], q["options"], q["job_id"]),
@@ -593,6 +650,176 @@ def hunt_log(body):
         print(f'{_ANSI["INFO"]}{ts} {prefix} HTML saved → {fname.name}{_RESET}', flush=True)
 
 
+_REVIEW_PAGE_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Q&amp;A Cache</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.5 system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px 28px}
+h1{font-size:20px;color:#f1f5f9;margin-bottom:4px}
+.sub{color:#64748b;font-size:12px;margin-bottom:20px}
+.sub a{color:#38bdf8;text-decoration:none}
+.toolbar{display:flex;gap:10px;margin-bottom:16px;align-items:center}
+.search{flex:1;max-width:500px;padding:7px 12px;background:#1e293b;border:1px solid #334155;
+  border-radius:7px;color:#e2e8f0;font-size:13px;outline:none}
+.search:focus{border-color:#3b82f6}
+.badge{font-size:11px;background:#1e3a5f;color:#93c5fd;border-radius:999px;padding:2px 8px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;color:#475569;padding:7px 10px;border-bottom:1px solid #1e293b;
+   white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid #1e293b;vertical-align:top}
+tr:hover td{background:#111f35}
+tr.flagged td{background:#1a1200}
+.q{font-size:12px;color:#94a3b8;max-width:340px;line-height:1.4}
+.opts{font-size:10px;color:#475569;margin-top:3px}
+.a{width:100%;min-width:200px;background:#1e293b;border:1px solid #334155;border-radius:5px;
+   color:#e2e8f0;font-size:12px;padding:5px 8px;resize:vertical}
+.a:focus{outline:none;border-color:#3b82f6}
+.src{font-size:10px;border-radius:999px;padding:2px 7px;white-space:nowrap}
+.src-claude{background:#1d4ed8;color:#bfdbfe}
+.src-user{background:#065f46;color:#a7f3d0}
+.flag{font-size:10px;color:#fbbf24;display:block;margin-top:3px}
+.ts{font-size:10px;color:#334155;white-space:nowrap}
+.btn{border:0;border-radius:5px;padding:4px 11px;cursor:pointer;font-size:11px;font-weight:600}
+.save-btn{background:#1d4ed8;color:#fff}.save-btn:hover{background:#1e40af}
+.del-btn{background:#991b1b;color:#fff;margin-left:4px}.del-btn:hover{background:#7f1d1d}
+.acts{white-space:nowrap;vertical-align:middle}
+.empty{color:#475569;text-align:center;padding:48px 0;display:none}
+.toast{position:fixed;bottom:24px;right:24px;background:#22c55e;color:#fff;padding:10px 20px;
+  border-radius:8px;font-weight:600;display:none;z-index:999}
+</style>
+</head>
+<body>
+<h1>Q&amp;A Cache</h1>
+<div class="sub">
+  <span id="profile-name">loading…</span> &mdash;
+  <span id="count">0</span> entries &nbsp;&middot;&nbsp;
+  <a href="/review" onclick="load();return false">refresh</a>
+</div>
+<div class="toolbar">
+  <input class="search" id="search" placeholder="Filter questions…" oninput="filter()">
+  <span class="badge" id="flag-count"></span>
+</div>
+<table>
+  <thead><tr>
+    <th style="width:36%">Question</th>
+    <th style="width:36%">Answer</th>
+    <th>Source</th>
+    <th>When</th>
+    <th></th>
+  </tr></thead>
+  <tbody id="tbody"></tbody>
+</table>
+<div class="empty" id="empty">No cached Q&amp;As yet. Run the hunt and they will appear here.</div>
+<div class="toast" id="toast"></div>
+<script>
+let allRows = [];
+async function load() {
+  const r = await fetch('/qa_list');
+  const { profile, entries } = await r.json();
+  document.getElementById('profile-name').textContent = profile;
+  allRows = entries || [];
+  document.getElementById('count').textContent = allRows.length;
+  const flagged = allRows.filter(e => e.flagged).length;
+  const fc = document.getElementById('flag-count');
+  fc.textContent = flagged ? flagged + ' need review' : '';
+  fc.style.background = flagged ? '#78350f' : '';
+  fc.style.color = flagged ? '#fde68a' : '';
+  render(allRows);
+}
+function ts(t) {
+  if (!t) return '';
+  const d = new Date(t * 1000);
+  return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'2-digit'}) + ' '
+       + d.toLocaleTimeString('en',{hour:'2-digit',minute:'2-digit',hour12:false});
+}
+function render(rows) {
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  if (!rows.length) { document.getElementById('empty').style.display = 'block'; return; }
+  document.getElementById('empty').style.display = 'none';
+  rows.forEach(e => {
+    const tr = document.createElement('tr');
+    if (e.flagged) tr.className = 'flagged';
+
+    const qTd = document.createElement('td');
+    const qDiv = document.createElement('div');
+    qDiv.className = 'q'; qDiv.textContent = e.question;
+    qTd.appendChild(qDiv);
+    if (e.options && e.options.length) {
+      const od = document.createElement('div');
+      od.className = 'opts'; od.textContent = 'chips: ' + e.options.join(' | ');
+      qTd.appendChild(od);
+    }
+
+    const aTd = document.createElement('td');
+    const ta = document.createElement('textarea');
+    ta.className = 'a'; ta.rows = 2; ta.value = e.answer;
+    aTd.appendChild(ta);
+
+    const srcTd = document.createElement('td');
+    const sb = document.createElement('span');
+    sb.className = 'src src-' + (e.source || 'claude');
+    sb.textContent = e.source || 'claude';
+    srcTd.appendChild(sb);
+    if (e.flagged) {
+      const fl = document.createElement('span');
+      fl.className = 'flag'; fl.title = 'Claude was uncertain — edit and save';
+      fl.textContent = '⚠ review'; srcTd.appendChild(fl);
+    }
+
+    const tsTd = document.createElement('td');
+    const tss = document.createElement('span');
+    tss.className = 'ts'; tss.textContent = ts(e.ts);
+    tsTd.appendChild(tss);
+
+    const actTd = document.createElement('td'); actTd.className = 'acts';
+    const sv = document.createElement('button'); sv.className = 'btn save-btn'; sv.textContent = 'Save';
+    sv.onclick = async () => {
+      const ans = ta.value.trim();
+      if (!ans) return;
+      await fetch('/qa_save',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key:e.key,question:e.question,answer:ans,options:e.options||[],source:'user'})});
+      const idx = allRows.findIndex(x => x.key === e.key);
+      if (idx >= 0) { allRows[idx].answer = ans; allRows[idx].source = 'user'; allRows[idx].flagged = false; }
+      sb.className = 'src src-user'; sb.textContent = 'user';
+      tr.className = '';
+      toast('Saved!');
+    };
+    const dl = document.createElement('button'); dl.className = 'btn del-btn'; dl.textContent = 'Delete';
+    dl.onclick = async () => {
+      if (!confirm('Delete this Q&A entry?')) return;
+      await fetch('/qa_delete',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key:e.key})});
+      allRows = allRows.filter(x => x.key !== e.key);
+      document.getElementById('count').textContent = allRows.length;
+      tr.remove();
+      if (!tbody.children.length) document.getElementById('empty').style.display = 'block';
+      toast('Deleted');
+    };
+    actTd.appendChild(sv); actTd.appendChild(dl);
+    tr.append(qTd, aTd, srcTd, tsTd, actTd);
+    tbody.appendChild(tr);
+  });
+}
+function filter() {
+  const q = document.getElementById('search').value.toLowerCase();
+  render(q ? allRows.filter(e => e.question.toLowerCase().includes(q) || e.answer.toLowerCase().includes(q)) : allRows);
+}
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(t._tid); t._tid = setTimeout(() => t.style.display = 'none', 1800);
+}
+load();
+</script>
+</body>
+</html>"""
+
+
 class H(BaseHTTPRequestHandler):
     def _guard(self):
         origin = self.headers.get("Origin", "")
@@ -601,11 +828,21 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
                 or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer") \
                 or self.path.startswith("/profiles") or self.path.startswith("/active_profile") \
-                or self.path.startswith("/switch_profile") or self.path.startswith("/active_profile_data"):
+                or self.path.startswith("/switch_profile") or self.path.startswith("/active_profile_data") \
+                or self.path.startswith("/review") or self.path.startswith("/qa_"):
             return True
-        if origin and not origin.startswith("chrome-extension://"):  # web pages may not read profile
+        if origin and not origin.startswith("chrome-extension://") \
+                and not origin.startswith("http://127.0.0.1"):  # web pages may not read profile
             return False
         return True
+
+    def _send_html(self, html: str):
+        data = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _send(self, code, obj, cors=False):
         data = json.dumps(obj).encode()
@@ -622,7 +859,8 @@ class H(BaseHTTPRequestHandler):
         if not self.headers.get("Host", "") in ALLOWED_HOSTS:
             self.send_response(403); self.end_headers(); return
         if self.path.startswith("/hunt_log") or self.path.startswith("/save_debug") \
-                or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer"):
+                or self.path.startswith("/chatbot_question") or self.path.startswith("/chatbot_answer") \
+                or self.path.startswith("/qa_") or self.path.startswith("/review"):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
@@ -654,6 +892,14 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/active_profile"):
             _, active = list_profiles()
             return self._send(200, {"active": active})
+        if self.path.startswith("/qa_list"):
+            _, profile = list_profiles()
+            cache = _load_qa_cache()
+            entries = [{"key": k, **v} for k, v in cache.items()]
+            entries.sort(key=lambda e: e.get("ts", 0), reverse=True)
+            return self._send(200, {"profile": profile or "default", "entries": entries}, cors=True)
+        if self.path.startswith("/review"):
+            return self._send_html(_REVIEW_PAGE_HTML)
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -687,6 +933,36 @@ class H(BaseHTTPRequestHandler):
                 if ok:
                     print(f"[profile] switched to: {name}", flush=True)
                 return self._send(200 if ok else 404, {"ok": ok, "active": name if ok else ""})
+            if self.path.startswith("/qa_save"):
+                key      = str(body.get("key", "")).strip()[:150]
+                question = str(body.get("question", "")).strip()[:500]
+                answer   = str(body.get("answer", "")).strip()[:1000]
+                options  = [str(o)[:100] for o in (body.get("options") or [])[:20]]
+                source   = str(body.get("source", "user"))
+                if not key or not answer:
+                    return self._send(400, {"error": "key and answer required"})
+                cache = _load_qa_cache()
+                cache[key] = {
+                    "question": question,
+                    "answer": answer,
+                    "options": options,
+                    "ts": int(time.time()),
+                    "source": source,
+                    "flagged": False,
+                }
+                _save_qa_cache(cache)
+                print(f"\033[32m[qa] saved [{key[:40]}] → \"{answer[:60]}\"\033[0m", flush=True)
+                return self._send(200, {"ok": True}, cors=True)
+            if self.path.startswith("/qa_delete"):
+                key = str(body.get("key", "")).strip()[:150]
+                if not key:
+                    return self._send(400, {"error": "key required"})
+                cache = _load_qa_cache()
+                removed = key in cache
+                cache.pop(key, None)
+                _save_qa_cache(cache)
+                print(f"\033[33m[qa] deleted [{key[:40]}]\033[0m", flush=True)
+                return self._send(200, {"ok": True, "removed": removed}, cors=True)
         except Exception as e:  # keep the server alive, report the error to the extension
             return self._send(500, {"error": repr(e)})
         self._send(404, {"error": "not found"})

@@ -306,6 +306,7 @@
     <div><div class="ht">NaukriFill</div><div class="hs">drag to move</div></div>
     <div style="display:flex;gap:5px">
       <button class="btn" id="rfill" title="Refill">↺</button>
+      <button class="btn sec" id="qarev" title="Review Q&amp;A cache">📋</button>
       <button class="btn sec" id="tog">–</button>
     </div>
   </div>
@@ -326,6 +327,7 @@
     S._pnl = S.panelShadow.getElementById('pnl');
 
     S.panelShadow.getElementById('rfill').onclick = () => detectAndFill(true);
+    S.panelShadow.getElementById('qarev').onclick = () => window.open('http://127.0.0.1:8765/review', '_blank');
     S.panelShadow.getElementById('tog').onclick   = () => {
       S._pnl.classList.toggle('min');
       S.panelShadow.getElementById('tog').textContent = S._pnl.classList.contains('min') ? '+' : '–';
