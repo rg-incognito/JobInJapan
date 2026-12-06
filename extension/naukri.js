@@ -1145,38 +1145,33 @@
 
   // ── EAR (Early Access Roles) bulk "Share interest" via navigation chain ──
   // Server checks Sec-Fetch-Mode:navigate — fetch() can't fake it, so we
-  // chain real page navigations: each saveApply load shares one job then
-  // navigates to the next.
+  // EAR (Early Access Roles) bulk share: ping-pong between listing page and saveApply.
+  // Every button click happens FROM the listing page → correct Referer + per-job logstr from React.
 
-  // Phase 1: on recommended-earjobs page — collect IDs, click first button
+  // Phase 1 (listing page): collect IDs, store state, click first button
   async function earShareAll() {
     const tuples = [...document.querySelectorAll('.tlc__tuple[data-job-id]')]
       .filter(t => t.querySelector('button.unshared'));
     if (!tuples.length) { alert('No unshared early-access jobs found on this page.'); return; }
-
     const ids = tuples.map(t => t.dataset.jobId);
-    // Store ALL ids + index; first button click handles ids[0] via React (gets correct logstr)
     await chrome.storage.local.set({ nf_ear_ids: ids, nf_ear_idx: 0 });
     tuples[0].querySelector('button.unshared').click();
   }
 
-  // Phase 2: runs on each saveApply page load — advance the chain
+  // Phase 2 (saveApply page): job was just shared; return to listing so next click has correct Referer
   async function earHandleSaveApply() {
     const { nf_ear_ids: ids, nf_ear_idx: idx } =
       await chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx']);
     if (!ids?.length) return;
 
-    const total   = ids.length;
-    const nextIdx = (idx || 0) + 1;
+    const done  = (idx || 0) + 1;
+    const total = ids.length;
 
-    // Toast showing progress (idx = job just shared by this page load)
     const toast = document.createElement('div');
     toast.style.cssText = 'position:fixed;top:16px;right:16px;background:#1a1a1a;color:#fff;padding:12px 18px;border-radius:8px;z-index:2147483647;font:14px/1.4 sans-serif;min-width:220px';
-    toast.textContent = `JobFill: ${idx + 1}/${total} shared…`;
     document.body?.appendChild(toast);
 
-    if (nextIdx >= total) {
-      // All done — clean up and return to jobs page
+    if (done >= total) {
       await chrome.storage.local.remove(['nf_ear_ids', 'nf_ear_idx']);
       toast.textContent = `JobFill ✓ All ${total} interests shared! Returning…`;
       await sleep(1500);
@@ -1184,16 +1179,33 @@
       return;
     }
 
-    // Advance index then navigate for next job
-    await chrome.storage.local.set({ nf_ear_idx: nextIdx });
-    toast.textContent = `JobFill: ${idx + 1}/${total} done, loading next…`;
-    await sleep(400);
+    await chrome.storage.local.set({ nf_ear_idx: done });
+    toast.textContent = `JobFill: ${done}/${total} done, loading list…`;
+    await sleep(300);
+    location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
+  }
 
-    // Reuse logstr from this page's URL (session-scoped — valid for next apply)
-    const params = new URLSearchParams(location.search);
-    const logstr = params.get('logstr') || '';
-    const appSrc = `s2jlisting-${nextIdx}-F-0-1---`;
-    location.href = `https://www.naukri.com/myapply/saveApply?strJobsarr=[${ids[nextIdx]}]&acpPageType=S2J&applytype=single&src=S2J&logstr=${encodeURIComponent(logstr)}&applySrc=${encodeURIComponent(appSrc)}`;
+  // Phase 3 (listing page): click the next button in the active share-all session
+  async function earResumeOnListingPage() {
+    const { nf_ear_ids: ids, nf_ear_idx: idx } =
+      await chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx']);
+    if (!ids?.length || !idx) return;
+
+    const targetId = ids[idx];
+    // Wait up to 6 s for React to render the job cards
+    for (let i = 0; i < 20; i++) {
+      const btn = document.querySelector(`.tlc__tuple[data-job-id="${targetId}"] button.unshared`);
+      if (btn) { btn.click(); return; }
+      await sleep(300);
+    }
+    // Button not found (already shared or no longer listed) — skip to next
+    const nextIdx = idx + 1;
+    if (nextIdx >= ids.length) {
+      await chrome.storage.local.remove(['nf_ear_ids', 'nf_ear_idx']);
+      return;
+    }
+    await chrome.storage.local.set({ nf_ear_idx: nextIdx });
+    location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
   }
 
   // ── Manual triggers from popup ────────────────────────────────────────
@@ -1205,16 +1217,28 @@
     if (e.data?.naukrifill === 'share_all')  earShareAll();
   });
 
-  // Initial check: resume hunt if active, otherwise look for open modal
-  // EAR Phase 2: on saveApply page, earHandleSaveApply checks storage and runs if pending
+  // EAR Phase 2: on saveApply page
   if (location.pathname.startsWith('/myapply/saveApply')) {
-    earHandleSaveApply(); // async — returns early if nothing pending
-    return; // skip normal apply/hunt logic on this redirect page
+    earHandleSaveApply();
+    return;
+  }
+
+  // EAR Phase 3: resume active share-all when landing on the listing page
+  if (location.href.includes('recommended-earjobs')) {
+    chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx'], ({ nf_ear_ids, nf_ear_idx }) => {
+      if (nf_ear_ids?.length && nf_ear_idx > 0) earResumeOnListingPage();
+    });
+    // Also fire on bfcache restoration (persisted = true)
+    window.addEventListener('pageshow', e => {
+      if (!e.persisted) return;
+      chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx'], ({ nf_ear_ids, nf_ear_idx }) => {
+        if (nf_ear_ids?.length && nf_ear_idx > 0) earResumeOnListingPage();
+      });
+    });
   }
 
   maybeResumeHunt().then(() => {
     if (!window._nfHuntResumed) setTimeout(() => detectAndFill(), 1500);
   });
-  // Let detectAndFill run even when hunt mode is not active
   setTimeout(() => { if (!S.panelRoot) detectAndFill(); }, 1600);
 })();
