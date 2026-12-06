@@ -667,9 +667,9 @@
         } catch { S.running = false; return; }
       }
 
-      // Try chips first (MCQ) — includes label.ssrc__label, label.mcc__label, div.chatbot_Chip
+      // MCQ / chips — always delegate to Claude; matchQ guesses are unreliable for multi-option questions
       if (hasChips) {
-        // If only "Skip this question" chips exist, click to advance
+        // Skip-only chips → advance without asking
         const skipOnly = chips.find(c => /skip\s+(this\s+)?(question|step)/i.test(c.textContent));
         if (skipOnly && chips.every(c => /skip/i.test(c.textContent))) {
           await clickChipAndSave(modal, skipOnly);
@@ -677,73 +677,26 @@
           huntLog('WAIT', `Q: ${qText.slice(0, 55)} → auto-skipped`, { job_idx: S.huntIdx, job_total: S.huntTotal });
           S.running = false; return;
         }
-
-        if (m?.pickRxs?.length) {
-          // Try pickRxs first
-          let matched = chips.find(c => m.pickRxs.some(rx => rx.test(low(c.textContent.trim()))));
-          // Fallback: for experience questions, parse the range and pick the one yr falls in
-          if (!matched && m.yr !== undefined) matched = pickBestRangeChip(chips, m.yr);
-          if (matched) {
-            await sleep(200);
-            await clickChipAndSave(modal, matched);
-            S.answeredQs.add(qKey);
-            S.filled++;
-            status(`✓ ${m.key}: ${norm(matched.textContent)}`);
-            huntLog('Q', `Q: ${qText.slice(0, 55)} → chip "${norm(matched.textContent)}"`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-            S.running = false; return;
-          }
-          // No chip matched pickRxs or range — fall through to text input if available
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → chips no match (opts: ${chips.slice(0, 4).map(c => norm(c.textContent)).join(' | ')})`,
+        // Ask Claude for every chip question
+        if (!S.pendingClaude) {
+          const optLabels = chips.map(c => norm(c.textContent));
+          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → Claude (${optLabels.length} opts: ${optLabels.slice(0, 4).join(' | ')})`,
             { job_idx: S.huntIdx, job_total: S.huntTotal });
+          try {
+            const r = await fetch('http://127.0.0.1:8765/chatbot_question', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ question: qText, options: optLabels, type: 'chips', job_id: S.ctx?.job?.job_id || '' }),
+            });
+            if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'chips' }; }
+          } catch {}
         }
-
-        // No rule matched (m null) or no pickRx match — smart defaults from available chips
-        if (!m || !hasInp) {
-          const skipLater = chips.find(c => /later|skip|maybe|no\s+thanks|not\s+now/i.test(c.textContent.trim()));
-          const yesChip   = chips.find(c => /^yes$/i.test(c.textContent.trim()));
-          const noExpChip = chips.find(c => /no.{0,5}exp/i.test(c.textContent.trim()));
-          const toClick   = skipLater || yesChip || noExpChip;
-          if (toClick) {
-            await sleep(200);
-            await clickChipAndSave(modal, toClick);
-            S.answeredQs.add(qKey);
-            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no rule, smart default "${norm(toClick.textContent)}"`,
-              { job_idx: S.huntIdx, job_total: S.huntTotal });
-            S.running = false; return;
-          }
-          // Last resort: pick first ssrc/mcc label
-          const firstLabel = chips.find(c => c.tagName === 'LABEL');
-          if (firstLabel) {
-            await sleep(200);
-            await clickChipAndSave(modal, firstLabel);
-            S.answeredQs.add(qKey);
-            huntLog('WAIT', `Q: ${qText.slice(0, 55)} → no rule, first option "${norm(firstLabel.textContent)}"`,
-              { job_idx: S.huntIdx, job_total: S.huntTotal });
-            S.running = false; return;
-          }
-          // Genuinely stuck — ask Claude
-          if (!hasInp) {
-            if (!S.pendingClaude) {
-              const optLabels = chips.map(c => norm(c.textContent));
-              huntLog('WAIT', `Q: ${qText.slice(0, 55)} → asking Claude (opts: ${optLabels.slice(0, 4).join(' | ')})`,
-                { job_idx: S.huntIdx, job_total: S.huntTotal });
-              try {
-                const r = await fetch('http://127.0.0.1:8765/chatbot_question', {
-                  method: 'POST', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ question: qText, options: optLabels, type: 'chips', job_id: S.ctx?.job?.job_id || '' }),
-                });
-                if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'chips' }; }
-              } catch {}
-            }
-            if (S.pendingClaude) {
-              status(`⏳ Claude: ${qText.slice(0, 50)}…`);
-            } else {
-              status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
-              S.answeredQs.add(qKey); S.needs++;
-            }
-            S.running = false; return;
-          }
+        if (S.pendingClaude) {
+          status(`⏳ Claude: ${qText.slice(0, 50)}…`);
+        } else {
+          status(`? ${qText.slice(0, 60)} — ${chips.length} options, pick manually`);
+          S.answeredQs.add(qKey); S.needs++;
         }
+        S.running = false; return;
       }
 
       // Fill text / number input
