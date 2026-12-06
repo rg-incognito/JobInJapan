@@ -14,7 +14,7 @@ Endpoints (only reachable from the extension: requests carrying a web-page Origi
                 Short / choice answers -> data/learned.json (reused on every form, exact question match).
                 Long free text or questions naming the company -> applications/<id>/answers.json only.
 """
-import base64, csv, json, re, sys, time, uuid as _uuid
+import base64, csv, json, re, subprocess, sys, threading, time, uuid as _uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -379,6 +379,55 @@ CHATBOT_NEEDS   = ROOT / "data" / "chatbot_needs.json"
 CHATBOT_ANSWERS = ROOT / "data" / "chatbot_answers.json"
 
 
+def _claude_answer_question(qid: str, question: str, options: list, job_id: str):
+    """Background thread: calls `claude -p` to answer a chatbot question, writes to chatbot_answers.json."""
+    try:
+        pdir = active_profile_dir()
+        profile = json.loads((pdir / "profile.json").read_text(encoding="utf-8"))
+    except Exception:
+        profile = {}
+    name     = profile.get("legal_name", "the applicant")
+    title    = profile.get("current_title", "")
+    employer = profile.get("current_employer", "")
+    yr       = profile.get("years_experience", "")
+    city     = profile.get("city", "")
+
+    opts_str = ""
+    if options:
+        opts_str = f"\nOptions (pick one EXACTLY as written, no rephrasing): {' | '.join(options[:10])}"
+    prompt = (
+        f"You are filling a Naukri application chatbot for {name}"
+        f" ({yr} yrs exp, {title} at {employer}, based in {city})."
+        f" Answer the question below concisely (1-2 sentences max, no preamble or explanation)."
+        f"{opts_str}\n\nQuestion: {question}"
+        f"\n\nIf options were given, reply with ONLY the exact option text that best fits."
+        f" If free text, reply with ONLY the answer (no label, no quotes)."
+    )
+    try:
+        result = subprocess.run(
+            ["claude", "-p", prompt, "--model", "claude-haiku-5-5"],
+            capture_output=True, text=True, timeout=45, encoding="utf-8",
+        )
+        answer = (result.stdout or "").strip()
+        if not answer:
+            print(f"[chatbot] Claude returned empty for [{qid[:8]}]: {result.stderr[:80]}", flush=True)
+            return
+        # Write answer
+        data = {}
+        if CHATBOT_ANSWERS.exists():
+            try: data = json.loads(CHATBOT_ANSWERS.read_text(encoding="utf-8"))
+            except Exception: data = {}
+        data[qid] = answer
+        CHATBOT_ANSWERS.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(f"[chatbot] A [{qid[:8]}] → {answer[:70]}", flush=True)
+    except subprocess.TimeoutExpired:
+        print(f"[chatbot] Claude timeout [{qid[:8]}]", flush=True)
+    except FileNotFoundError:
+        print("[chatbot] `claude` not in PATH — install Claude CLI to enable auto-answering", flush=True)
+    except Exception as e:
+        print(f"[chatbot] Error answering [{qid[:8]}]: {e}", flush=True)
+
+
 def save_chatbot_question(body):
     qid = _uuid.uuid4().hex
     q = {
@@ -396,6 +445,11 @@ def save_chatbot_question(body):
     items.append(q)
     CHATBOT_NEEDS.write_text(json.dumps(items, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"[chatbot] Q [{qid[:8]}] {q['question'][:60]}", flush=True)
+    # Answer asynchronously via Claude CLI
+    t = threading.Thread(target=_claude_answer_question,
+                         args=(qid, q["question"], q["options"], q["job_id"]),
+                         daemon=True)
+    t.start()
     return qid
 
 

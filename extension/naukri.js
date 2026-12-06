@@ -93,10 +93,21 @@
         && !/\bin\s+(?!years?\b)[a-z][a-z_.+#\-0-9]{1,25}/i.test(t))
       return { key: 'experience', value: String(yr), yr, pickRxs: expPickRxs(yr) };
 
+    // ── Telephonic / phone interview timing ──
+    if (/telephonic|comfortable.{0,30}(time|slot|call)|preferred.{0,20}(time|slot).{0,15}(call|interview|connect)|phone.{0,20}(call|interview)/i.test(t))
+      return { key: 'phone_timing', value: 'I am available between 10 AM and 6 PM IST on weekdays.' };
+
+    // ── Preferred location (asked separately from current location) ──
+    if (/preferred.{0,20}(location|city|place)|looking.{0,25}(location|city|work\s+in)|location\s+prefer/i.test(t)
+        && !/mode|remote|office|wfh|wfo/i.test(t)) {
+      const city = p.city || 'Pune';
+      return { key: 'pref_location', value: city, pickRxs: [new RegExp(city, 'i'), /anywhere/i, /open/i] };
+    }
+
     // ── Current location / city ──
     if (/(current|present).{0,20}(city|location)|where.{0,20}(based|located|living)|residing\s+in/i.test(t)) {
       const city = p.city || 'Pune';
-      return { key: 'city', value: city, pickRxs: [/pune/i, /maharashtra/i, /india/i] };
+      return { key: 'city', value: city, pickRxs: [new RegExp(city, 'i'), /maharashtra/i, /india/i] };
     }
 
     // ── Preferred work mode (open-ended choice) ──
@@ -124,16 +135,28 @@
       return { key: 'title', value: p.current_title || 'Software Engineer' };
 
     // ── Graduation year ──
-    if (/graduat.{0,20}(year|date)|year\s+of\s+(graduation|passing|completion)/i.test(t))
-      return { key: 'grad_year', value: '2023', pickRxs: [/2023/] };
+    if (/graduat.{0,20}(year|date)|year\s+of\s+(graduation|passing|completion)/i.test(t)) {
+      const gradYear = String(p.education?.end_year || 2023);
+      return { key: 'grad_year', value: gradYear, pickRxs: [new RegExp(gradYear)] };
+    }
 
     // ── Education / degree level ──
-    if (/highest.{0,20}(education|qualification|degree)|degree\s+level/i.test(t))
-      return { key: 'degree', value: "Bachelor's", pickRxs: [/bachelor/i, /b\.?tech/i, /b\.?e\b/i, /undergrad/i] };
+    if (/highest.{0,20}(education|qualification|degree)|degree\s+level/i.test(t)) {
+      const deg = p.education?.degree_level || "Bachelor's";
+      const isMasters = /master/i.test(deg);
+      return { key: 'degree', value: deg, pickRxs: isMasters
+        ? [/master/i, /m\.?c\.?a\b/i, /m\.?tech\b/i, /postgrad/i]
+        : [/bachelor/i, /b\.?tech/i, /b\.?e\b/i, /undergrad/i] };
+    }
 
     // ── Gender (Indian forms) ──
-    if (/^gender\b|your\s+gender|gender\s*:/i.test(t))
-      return { key: 'gender', value: 'Male', pickRxs: [/^male\b/i, /\bmale\b(?!.*fe)/i] };
+    if (/^gender\b|your\s+gender|gender\s*:/i.test(t)) {
+      const gen = p.gender || 'Male';
+      const pickRxs = /female|woman/i.test(gen)
+        ? [/^female\b/i, /\bfemale\b/i, /\bwoman\b/i]
+        : [/^male\b/i, /\bmale\b(?!.*fe)/i];
+      return { key: 'gender', value: gen, pickRxs };
+    }
 
     // ── Serving notice currently ──
     if (/currently.{0,20}serving.{0,20}notice|serving.{0,20}notice.{0,20}period/i.test(t))
@@ -177,10 +200,22 @@
     if (/upload.{0,25}(your\s+)?resume|attach.{0,25}resume|resume.{0,25}upload|update.{0,25}resume/i.test(t))
       return { key: 'resume_skip', value: "I'll do it later", pickRxs: [/later|skip|maybe|no\s+thanks|not\s+now/i] };
 
+    // ── Data experience / Excel (data-profile answers only) ──
+    if (/experience.{0,40}(data\b|excel)|data.{0,20}experience|advance.{0,10}excel|\bexcel\b.{0,20}(skill|exp|proficien)/i.test(t)
+        && /data|analyst|varicent/i.test(p.current_title || '')) {
+      const ans = `Yes, I have ${yr} years of experience working with data in Varicent (ICM/SPM) at ${p.current_employer || 'my current company'}, `
+        + `including data modelling, formula writing, and report building. I am proficient in Advanced Excel — pivot tables, VLOOKUP/XLOOKUP, and data validation.`;
+      return { key: 'data_exp', value: ans };
+    }
+
     // ── Cover note ──
     if (/cover.{0,10}(note|letter)|why.{0,20}(apply|interested|this\s+role)|tell\s+us.{0,20}(yourself|about\s+you)/i.test(t)) {
-      const note = `I am a Software Engineer with ${yr} years of experience in Java, Spring Boot, Python, and AI/LLM development. `
-        + `I am excited about this opportunity and believe my backend engineering skills and experience building production systems align well with the role.`;
+      const isData = /data|analyst|varicent/i.test(p.current_title || '');
+      const note = isData
+        ? `I am a ${p.current_title} with ${yr} years of experience in Varicent/ICM, data modelling, SQL, and Advanced Excel. `
+          + `I am excited about this opportunity and believe my analytical skills align well with the role.`
+        : `I am a Software Engineer with ${yr} years of experience in Java, Spring Boot, Python, and AI/LLM development. `
+          + `I am excited about this opportunity and believe my backend engineering skills and experience building production systems align well with the role.`;
       return { key: 'cover', value: note };
     }
 
@@ -924,8 +959,20 @@
     'https://www.naukri.com/jobs?keyword=software+engineer&experience=0,4&salary=5,20&jobAge=15',
     'https://www.naukri.com/jobs?keyword=java+developer&experience=0,4&salary=5,20&jobAge=15',
   ];
-  // Hard-disqualifier filter applied during COLLECTION only (QA/test/SDET/DevOps per CLAUDE.md)
-  const HUNT_SKIP_RX = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
+  // Hard-disqualifier filters per profile type. SWE (Rohit): skip data roles.
+  // Data (Dakshata): data analyst/engineer are targets — only skip QA/DevOps/etc.
+  const HUNT_SKIP_RX_SWE  = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|data analyst|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
+  const HUNT_SKIP_RX_DATA = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
+  const HUNT_SEARCH_URLS_DATA = [
+    'https://www.naukri.com/mnjuser/recommendedjobs',
+    'https://www.naukri.com/jobs?keyword=data+analyst&experience=0,5&salary=5,15&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=varicent+developer&experience=0,5&salary=5,15&jobAge=15',
+  ];
+  function getHuntConfig(profileName) {
+    const isData = /dakshata/i.test(profileName || '');
+    return { skipRx: isData ? HUNT_SKIP_RX_DATA : HUNT_SKIP_RX_SWE,
+             searchUrls: isData ? HUNT_SEARCH_URLS_DATA : HUNT_SEARCH_URLS };
+  }
   const HUNT_MAX_JOBS = 15;
   const HUNT_STEP_MS  = 3500;
 
@@ -974,7 +1021,8 @@
     const applied      = h.applied || [];
     const existing     = h.queue  || [];
     const searchUrlIdx = h.searchUrlIdx ?? 0;
-    const searchName   = HUNT_SEARCH_URLS[searchUrlIdx]?.match(/naukri\.com\/([^?]+)/)?.[1] || `search-${searchUrlIdx + 1}`;
+    const { skipRx, searchUrls } = getHuntConfig(h.profileName);
+    const searchName   = searchUrls[searchUrlIdx]?.match(/naukri\.com\/([^?]+)/)?.[1] || `search-${searchUrlIdx + 1}`;
 
     // Collect all job links on this page
     const rawLinks = [...new Set(
@@ -982,11 +1030,11 @@
         .map(a => a.href.split('?')[0])
     )].filter(u => u && !applied.includes(u) && !existing.includes(u));
 
-    // Filter only during collection: skip QA/DevOps/SDET by URL-extracted title
+    // Filter only during collection: skip disqualified roles by URL-extracted title
     const kept = [], skipLog = [];
     for (const url of rawLinks) {
       const t = titleFromUrl(url);
-      if (HUNT_SKIP_RX.test(t)) { skipLog.push(`role(${t.slice(0, 30)})`); continue; }
+      if (skipRx.test(t)) { skipLog.push(`role(${t.slice(0, 30)})`); continue; }
       kept.push(url);
     }
 
@@ -996,11 +1044,11 @@
     const collected = [...existing, ...kept];
 
     // If still short and there are more search URLs, go to the next one
-    if (collected.length < HUNT_MAX_JOBS && searchUrlIdx + 1 < HUNT_SEARCH_URLS.length) {
+    if (collected.length < HUNT_MAX_JOBS && searchUrlIdx + 1 < searchUrls.length) {
       huntLog('INFO', `${collected.length}/${HUNT_MAX_JOBS} so far — moving to next search URL`);
       await putHunt({ queue: collected, searchUrlIdx: searchUrlIdx + 1, phase: 'search' });
       await sleep(600);
-      location.href = HUNT_SEARCH_URLS[searchUrlIdx + 1];
+      location.href = searchUrls[searchUrlIdx + 1];
       return;
     }
 
@@ -1128,13 +1176,19 @@
   }
 
   async function startHunt() {
+    let profileName = 'rohit';
+    try {
+      const r = await fetch('http://127.0.0.1:8765/active_profile');
+      if (r.ok) profileName = (await r.json()).active || 'rohit';
+    } catch {}
     await chrome.storage.local.set({
-      nfHunt: { active: true, queue: [], idx: 0, applied: [], phase: 'search', searchUrlIdx: 0 }
+      nfHunt: { active: true, queue: [], idx: 0, applied: [], phase: 'search', searchUrlIdx: 0, profileName }
     });
-    huntLog('OK', `Hunt started — ${HUNT_SEARCH_URLS.length} search URLs, up to ${HUNT_MAX_JOBS} jobs`);
+    const { searchUrls } = getHuntConfig(profileName);
+    huntLog('OK', `Hunt started (${profileName}) — ${searchUrls.length} search URLs, up to ${HUNT_MAX_JOBS} jobs`);
     initPanel(); renderPanel('Hunt: navigating to job search…');
     await sleep(500);
-    location.href = HUNT_SEARCH_URLS[0];
+    location.href = searchUrls[0];
   }
 
   async function stopHunt() {
