@@ -212,7 +212,9 @@ def build_context(urls, page_text=""):
                 data = data["rules"]
             ctx["app_rules"] = data
     if ctx["resume"] is None:
-        for m in [pdir / "master.pdf", ROOT / "resume" / "master.pdf"]:
+        # Look for any PDF in the profile dir first, then fall back to the global master
+        profile_pdfs = sorted(pdir.glob("*.pdf")) if pdir else []
+        for m in (profile_pdfs + [ROOT / "resume" / "master.pdf"]):
             if m.exists():
                 rname = fname_prefix + "_Resume.pdf" if fname_prefix != "Resume" else "Resume.pdf"
                 ctx["resume"] = {"name": rname, "type": "application/pdf", "b64": b64(m)}
@@ -1046,9 +1048,10 @@ class H(BaseHTTPRequestHandler):
             # Returns the active profile's master.pdf as base64 so the
             # extension background worker can inject it into Naukri's file input.
             pdir = active_profile_dir()
-            pdf = pdir / "master.pdf"
-            if not pdf.exists():
-                return self._send(404, {"error": "no master.pdf in active profile"}, cors=True)
+            pdfs = sorted(pdir.glob("*.pdf")) if pdir else []
+            pdf = pdfs[0] if pdfs else None
+            if not pdf or not pdf.exists():
+                return self._send(404, {"error": "no PDF in active profile"}, cors=True)
             import base64 as _b64
             data = _b64.b64encode(pdf.read_bytes()).decode()
             _add_log("server", "INFO", f"Served resume_b64 ({pdf.stat().st_size//1024}KB)")

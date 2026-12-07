@@ -29,7 +29,9 @@ from datetime import datetime
 CHROME_EXE   = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 PROFILE_SRC  = r"C:\Users\rohit\AppData\Local\Google\Chrome\User Data\Profile 14"
 PROFILE_COPY = r"C:\Users\rohit\AppData\Local\Temp\NaukriRefreshProfile"
-RESUME_PDF   = Path(__file__).parent.parent / "profiles" / "dakshata" / "master.pdf"
+_PROFILE_DIR = Path(__file__).parent.parent / "profiles" / "dakshata"
+_pdfs = sorted(_PROFILE_DIR.glob("*.pdf"))
+RESUME_PDF   = _pdfs[0] if _pdfs else (_PROFILE_DIR / "master.pdf")
 PROFILE_URL  = "https://www.naukri.com/mnjuser/profile"
 LOG_DIR      = Path(__file__).parent.parent / "data" / "logs"
 LOG_FILE     = LOG_DIR / "naukri_refresh.log"
