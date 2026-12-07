@@ -1,0 +1,214 @@
+[
+ {
+  "id": "57c13bbf1b524f4f9ebed8afa9085fbd",
+  "question": "Do you have experience on .Net?",
+  "options": [
+   "Yes",
+   "No",
+   "Skip this question"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796578693
+ },
+ {
+  "id": "f794da2310af4779983f743b18d5bb50",
+  "question": "Do you have experience on .Net?",
+  "options": [
+   "Yes",
+   "No",
+   "Skip this question"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796578715
+ },
+ {
+  "id": "634dfff34a824f9697cb8ca4cdd8751a",
+  "question": "Are you willing to Work from Office in Gurugram?",
+  "options": [
+   "yes",
+   "no"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796578755
+ },
+ {
+  "id": "35813c49d496441a8eadf81266e47eee",
+  "question": "Are you available to work in Rotational shift (24 7 Project)?",
+  "options": [
+   "Yes",
+   "No"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796578845
+ },
+ {
+  "id": "911a1ada54e14c3797b793d029159b51",
+  "question": "Are you willing to Work from Office in Gurugram?",
+  "options": [
+   "yes",
+   "no"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796579192
+ },
+ {
+  "id": "a6785cfb22fe4e2dadd3b5675043466f",
+  "question": "Are you available to work in Rotational shift (24 7 Project)?",
+  "options": [
+   "Yes",
+   "No"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796579271
+ },
+ {
+  "id": "d30e777a5eb4477c945409e97d45f4fd",
+  "question": "Kindly attach your DSA Platform link",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796579318
+ },
+ {
+  "id": "0eb1a546c6d94c91a3dc652af683b033",
+  "question": "Kindly attach your DSA Platform link",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796579345
+ },
+ {
+  "id": "8ffe0609292f42dab0c9b7253a0615a9",
+  "question": "Have you completed or are you currently pursuing any professional qualification (e.g., CA, CS, CMA, CFA)?",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796579382
+ },
+ {
+  "id": "c0287d91ac5c4edf9f6f735cb3767b8c",
+  "question": "Are you willing to Work from Office in Gurugram?",
+  "options": [
+   "yes",
+   "no"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796580573
+ },
+ {
+  "id": "91045924a73748a59675dc80c0f76505",
+  "question": "Kindly attach your DSA Platform link",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796580603
+ },
+ {
+  "id": "10ee13005ea6415f933ec1f1d9016125",
+  "question": "do you have PF Account?",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796580713
+ },
+ {
+  "id": "7e2965dcc22f413eb3a76b6dc1a4ad09",
+  "question": "how much you will rate communication out of 10?",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796581367
+ },
+ {
+  "id": "89f0d36629874afaa73f092fe095e704",
+  "question": "Have you done B.tech?",
+  "options": [
+   "Yes",
+   "No"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796581425
+ },
+ {
+  "id": "2857a71fb8c54403965857b73840976e",
+  "question": "Are you currently living in or ready to relocate to Pune ?",
+  "options": [
+   "Yes",
+   "No"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796581495
+ },
+ {
+  "id": "f11c3b3ac0904003aacea7bf93b0a308",
+  "question": "Are you currently residing in Bengaluru or willing to relocate to Bengaluru?",
+  "options": [
+   "Yes",
+   "No",
+   "Skip this question"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796581605
+ },
+ {
+  "id": "c941fd8178924a4b8f4ffefba60b72c4",
+  "question": "Academic Percentage in 10th, 12th & Graduation",
+  "options": [],
+  "type": "text",
+  "job_id": "",
+  "ts": 1796581637
+ },
+ {
+  "id": "2eca889d1c2444d7bebf6da490729048",
+  "question": "How many years of experience do you have in Power Bi ?",
+  "options": [
+   "5-7 years",
+   "7-9 years",
+   "9-11 years",
+   "11-12 years",
+   ">12 years"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796582234
+ },
+ {
+  "id": "854bcdaa2da94613bf6ebbfe4525e0fb",
+  "question": "Notice Period",
+  "options": [
+   "Immediate",
+   "Less than 15 Days",
+   "15 - 30 Days",
+   "30 - 60 Days",
+   "60 - 90 Days",
+   "Greater than 90 Days"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796582318
+ },
+ {
+  "id": "02c00cbcb68543fcb6b8d50138f73b09",
+  "question": "F2F Interview Availability",
+  "options": [
+   "4th Dec 10:00 AM-1:00 PM",
+   "4th Dec 2:00 PM-5:00 PM",
+   "7th Dec 10:00 AM-1:00 PM",
+   "7th Dec 02:00 PM-5:00 PM",
+   "8th Dec 10:00 AM-1:00 PM"
+  ],
+  "type": "chips",
+  "job_id": "",
+  "ts": 1796582346
+ }
+]

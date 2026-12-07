@@ -103,6 +103,19 @@ async function inTab(command) {
 }
 $("fill").addEventListener("click", () => inTab("refill"));
 $("clear").addEventListener("click", () => inTab("clear"));
+$("refresh_resume").addEventListener("click", async () => {
+  const btn = $("refresh_resume");
+  btn.textContent = "⏳ Uploading…";
+  btn.disabled = true;
+  try {
+    await chrome.runtime.sendMessage({ type: "naukri_refresh" });
+    btn.textContent = "✓ Done";
+    setTimeout(() => { btn.textContent = "🔄 Refresh Naukri Resume"; btn.disabled = false; }, 2000);
+  } catch {
+    btn.textContent = "⚠ Failed";
+    setTimeout(() => { btn.textContent = "🔄 Refresh Naukri Resume"; btn.disabled = false; }, 2000);
+  }
+});
 $("qarev").addEventListener("click", () => {
   chrome.tabs.create({ url: "http://127.0.0.1:8765/review" });
   window.close();

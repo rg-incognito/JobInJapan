@@ -967,7 +967,8 @@ class H(BaseHTTPRequestHandler):
                 or self.path.startswith("/profiles") or self.path.startswith("/active_profile") \
                 or self.path.startswith("/switch_profile") or self.path.startswith("/active_profile_data") \
                 or self.path.startswith("/review") or self.path.startswith("/qa_") \
-                or self.path.startswith("/logs") or self.path.startswith("/log_stream"):
+                or self.path.startswith("/logs") or self.path.startswith("/log_stream") \
+                or self.path.startswith("/resume_b64") or self.path.startswith("/naukri_refresh_now"):
             return True
         if origin and not origin.startswith("chrome-extension://") \
                 and not origin.startswith("http://127.0.0.1"):  # web pages may not read profile
@@ -1041,6 +1042,21 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"entries": entries, "seq": seq_max}, cors=True)
         if self.path.startswith("/logs"):
             return self._send_html(_LOGS_PAGE_HTML)
+        if self.path.startswith("/resume_b64"):
+            # Returns the active profile's master.pdf as base64 so the
+            # extension background worker can inject it into Naukri's file input.
+            pdir = active_profile_dir()
+            pdf = pdir / "master.pdf"
+            if not pdf.exists():
+                return self._send(404, {"error": "no master.pdf in active profile"}, cors=True)
+            import base64 as _b64
+            data = _b64.b64encode(pdf.read_bytes()).decode()
+            _add_log("server", "INFO", f"Served resume_b64 ({pdf.stat().st_size//1024}KB)")
+            return self._send(200, {"b64": data, "name": pdf.name, "profile": pdir.name}, cors=True)
+        if self.path.startswith("/naukri_refresh_now"):
+            # Manual trigger endpoint: logs a request so the extension's panel can trigger it.
+            _add_log("server", "INFO", "Manual Naukri refresh requested via /naukri_refresh_now")
+            return self._send(200, {"ok": True, "msg": "Post naukrifill:resume_refresh to the Naukri profile tab"}, cors=True)
         if self.path.startswith("/qa_list"):
             _, profile = list_profiles()
             cache = _load_qa_cache()
@@ -1122,11 +1138,11 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print("=" * 55)
-    print(f"  JobFill server  →  http://127.0.0.1:{PORT}")
-    print(f"  claude CLI      →  {CLAUDE_CMD}")
+    print(f"  JobFill server  ->  http://127.0.0.1:{PORT}")
+    print(f"  claude CLI      ->  {CLAUDE_CMD}")
     try:
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-        print(f"  active profile  →  {cfg.get('active_profile', '(none)')}")
+        print(f"  active profile  ->  {cfg.get('active_profile', '(none)')}")
     except Exception:
         pass
     print("=" * 55)

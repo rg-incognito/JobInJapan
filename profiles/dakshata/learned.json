@@ -1,0 +1,116 @@
+{
+ "_note": "Answers typed or picked on application forms (learned by JobFill). Edit or delete entries freely.",
+ "answers": {
+  "have you previously worked for alliancebernstein or any affiliates as a part time employee, full time employee, or consultant?": {
+   "q": "Have you previously worked for AllianceBernstein or any affiliates as a Part Time Employee, Full Time Employee, or Consultant?",
+   "a": "No",
+   "kind": "radio",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "url": {
+   "q": "URL",
+   "a": "https://www.linkedin.com/in/dakshata-patil-00a5782bb/",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "reason for leaving": {
+   "q": "Reason for leaving",
+   "a": "Personal growth and want to learn more on the development aspect of the varicent.",
+   "kind": "text",
+   "seen": 4,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "responsibilities for current job duties": {
+   "q": "Responsibilities for current job duties",
+   "a": "Monitoring incidents around the ICM and enhancing pipeline to certain extent.",
+   "kind": "text",
+   "seen": 5,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "if currently employed, have you resigned or been given notice of termination of your employment?": {
+   "q": "If currently employed, have you resigned or been given notice of termination of your employment?",
+   "a": "No",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "explain any gaps in employment (do not include absences due to illness, injury, or other disability)": {
+   "q": "Explain any gaps in employment (Do not include absences due to illness, injury, or other disability)",
+   "a": "No",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "current annual salary package": {
+   "q": "Current Annual Salary Package",
+   "a": "4.8 LPA",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "expected annual salary package": {
+   "q": "Expected Annual Salary Package",
+   "a": "11 LPA",
+   "kind": "text",
+   "seen": 2,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "abglobal.wd1.myworkdayjobs.com",
+   "job_id": null
+  },
+  "address": {
+   "q": "Address",
+   "a": "NEAR G.H.RAISONI COLLEGE",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "incareers-zs.icims.com",
+   "job_id": null
+  },
+  "address 2": {
+   "q": "Address 2",
+   "a": "Wagholi",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "incareers-zs.icims.com",
+   "job_id": null
+  },
+  "zip/postal code": {
+   "q": "Zip/Postal Code",
+   "a": "412207",
+   "kind": "text",
+   "seen": 1,
+   "first": "2026-12-07",
+   "last": "2026-12-07",
+   "from": "incareers-zs.icims.com",
+   "job_id": null
+  }
+ },
+ "overrides": {}
+}

@@ -1,0 +1,299 @@
+{
+  "are you willing to work from office in gurugram": {
+    "question": "Are you willing to Work from Office in Gurugram?",
+    "answer": "Yes",
+    "options": [
+      "yes",
+      "no"
+    ],
+    "ts": 1796582078,
+    "source": "user",
+    "flagged": false
+  },
+  "kindly attach your dsa platform link": {
+    "question": "Kindly attach your DSA Platform link",
+    "answer": "I don't have a DSA platform profile for this applicant. My LinkedIn profile is https://www.linkedin.com/in/dakshata-patil-00a5782bb/.",
+    "options": [],
+    "ts": 1796585286,
+    "source": "user",
+    "flagged": false
+  },
+  "what is your official np  or if serving what is lwd": {
+    "question": "What is your Official NP? or If serving what is LWD?",
+    "answer": "90 days (3 months) notice period. I am not currently serving notice.",
+    "options": [],
+    "ts": 1796582079,
+    "source": "user",
+    "flagged": false
+  },
+  "qualification with specialization": {
+    "question": "Qualification With Specialization?",
+    "answer": "Master of Computer Applications (MCA) in Computer Science / Data & Analytics, completed June 2025 from Raisoni.",
+    "options": [],
+    "ts": 1796582081,
+    "source": "user",
+    "flagged": false
+  },
+  "do you have pf account": {
+    "question": "do you have PF Account?",
+    "answer": "Yes",
+    "options": [],
+    "ts": 1796582082,
+    "source": "user",
+    "flagged": false
+  },
+  "how much you will rate communication out of 10": {
+    "question": "how much you will rate communication out of 10?",
+    "answer": "10",
+    "options": [],
+    "ts": 1796582083,
+    "source": "user",
+    "flagged": false
+  },
+  "are you currently residing in gurugram  haryana or willing to relocate to gurugram  haryana": {
+    "question": "Are you currently residing in Gurugram, Haryana or willing to relocate to Gurugram, Haryana?",
+    "answer": "Yes",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796582040,
+    "source": "user",
+    "flagged": false
+  },
+  "have you done b tech": {
+    "question": "Have you done B.tech?",
+    "answer": "No",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796581431,
+    "source": "claude",
+    "flagged": false
+  },
+  "are you currently living in or ready to relocate to pune": {
+    "question": "Are you currently living in or ready to relocate to Pune ?",
+    "answer": "Yes",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796582030,
+    "source": "user",
+    "flagged": false
+  },
+  "are you currently residing in bengaluru or willing to relocate to bengaluru": {
+    "question": "Are you currently residing in Bengaluru or willing to relocate to Bengaluru?",
+    "answer": "Yes",
+    "options": [
+      "Yes",
+      "No",
+      "Skip this question"
+    ],
+    "ts": 1796582024,
+    "source": "user",
+    "flagged": false
+  },
+  "academic percentage in 10th  12th   graduation": {
+    "question": "Academic Percentage in 10th, 12th & Graduation",
+    "answer": "88% 80%",
+    "options": [],
+    "ts": 1796582012,
+    "source": "user",
+    "flagged": false
+  },
+  "are you currently residing in hyderabad  telangana or willing to relocate to hyderabad  telangana": {
+    "question": "Are you currently residing in Hyderabad, Telangana or willing to relocate to Hyderabad, Telangana?",
+    "answer": "Yes",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796582013,
+    "source": "user",
+    "flagged": false
+  },
+  "how many years of experience do you have in power bi": {
+    "question": "How many years of experience do you have in Power Bi ?",
+    "answer": "None of the listed options is accurate for this profile. The profile shows about 3.3 years of total experience and does not mention Power BI, so every option (all 5+ years) would overstate her experience. This question needs a human answer: if she has some Power BI experience, the form should take her real figure, and if she has none, she should select whatever \"no experience\" option the form offers, or leave it for her to decide.",
+    "options": [
+      "5-7 years",
+      "7-9 years",
+      "9-11 years",
+      "11-12 years",
+      ">12 years"
+    ],
+    "ts": 1796582229,
+    "source": "claude",
+    "flagged": false
+  },
+  "notice period": {
+    "question": "Notice Period",
+    "answer": "Notice period: 90 days",
+    "options": [
+      "Immediate",
+      "Less than 15 Days",
+      "15 - 30 Days",
+      "30 - 60 Days",
+      "60 - 90 Days",
+      "Greater than 90 Days"
+    ],
+    "ts": 1796582301,
+    "source": "claude",
+    "flagged": false
+  },
+  "f2f interview availability": {
+    "question": "F2F Interview Availability",
+    "answer": "8th Dec 10:00 AM-1:00 PM",
+    "options": [
+      "4th Dec 10:00 AM-1:00 PM",
+      "4th Dec 2:00 PM-5:00 PM",
+      "7th Dec 10:00 AM-1:00 PM",
+      "7th Dec 02:00 PM-5:00 PM",
+      "8th Dec 10:00 AM-1:00 PM"
+    ],
+    "ts": 1796582355,
+    "source": "claude",
+    "flagged": false
+  },
+  "are you currently living in or ready to relocate to mumbai": {
+    "question": "Are you currently living in or ready to relocate to Mumbai ?",
+    "answer": "No",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796582398,
+    "source": "claude",
+    "flagged": false
+  },
+  "how many years of experience do you have as a ba in it": {
+    "question": "How many years of experience do you have as a BA in IT ?",
+    "answer": "2-4 years",
+    "options": [
+      "No experience",
+      "<2 years",
+      "2-4 years",
+      ">4 years"
+    ],
+    "ts": 1796582410,
+    "source": "claude",
+    "flagged": false
+  },
+  "how many years of experience do you have in creating brds": {
+    "question": "How many years of experience do you have in creating BRDs ?",
+    "answer": "2-4 years",
+    "options": [
+      "No experience",
+      "<2 years",
+      "2-4 years",
+      ">4 years"
+    ],
+    "ts": 1796582421,
+    "source": "claude",
+    "flagged": false
+  },
+  "how many years of experience do you have in project management or coordinating cross functional projects": {
+    "question": "How many years of experience do you have in Project Management or coordinating cross-functional projects ?",
+    "answer": "2-4 years",
+    "options": [
+      "No experience",
+      "<2 years",
+      "2-4 years",
+      ">4 years"
+    ],
+    "ts": 1796582433,
+    "source": "claude",
+    "flagged": false
+  },
+  "what is your educational qualification": {
+    "question": "What is your Educational Qualification?",
+    "answer": "Master of Computer Applications (MCA) in Computer Science / Data & Analytics from Raisoni, completed June 2025.",
+    "options": [],
+    "ts": 1796582464,
+    "source": "claude",
+    "flagged": false
+  },
+  "what is your aggregate pergentage": {
+    "question": "What is your aggregate pergentage?",
+    "answer": "80%",
+    "options": [],
+    "ts": 1796585268,
+    "source": "user",
+    "flagged": false
+  },
+  "would you be interested to work all 5 days a week": {
+    "question": "Would you be interested to work all 5 days a week",
+    "answer": "Yes",
+    "options": [
+      "Yes",
+      "No",
+      "Skip this question"
+    ],
+    "ts": 1796582484,
+    "source": "claude",
+    "flagged": false
+  },
+  "do you have 3  years of relevant professional experience within the last 5 years": {
+    "question": "Do you have 3+ years of relevant professional experience within the last 5 years?",
+    "answer": "No",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796582513,
+    "source": "claude",
+    "flagged": false
+  },
+  "have you created or reviewed technical design or software architecture documents": {
+    "question": "Have you created or reviewed technical design or software architecture documents?",
+    "answer": "No",
+    "options": [
+      "Yes, both created and reviewed",
+      "Yes, only created",
+      "Yes, only reviewed",
+      "- No"
+    ],
+    "ts": 1796585248,
+    "source": "user",
+    "flagged": false
+  },
+  "do you have hands on experience in system design  api development  or production migrations": {
+    "question": "Do you have hands-on experience in system design, API development, or production migrations?",
+    "answer": "None",
+    "options": [
+      "System Design",
+      "API Development",
+      "Production Migration",
+      "All of the above",
+      "None"
+    ],
+    "ts": 1796582533,
+    "source": "claude",
+    "flagged": false
+  },
+  "have you prepared client facing engineering documentation or technical presentations": {
+    "question": "Have you prepared client-facing engineering documentation or technical presentations?",
+    "answer": "No",
+    "options": [
+      "Yes, regularly",
+      "Yes, occasionally",
+      "No"
+    ],
+    "ts": 1796582555,
+    "source": "claude",
+    "flagged": false
+  },
+  "are you comfortable reviewing ai generated professional documents in english": {
+    "question": "Are you comfortable reviewing AI-generated professional documents in English?",
+    "answer": "Yes",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "ts": 1796582564,
+    "source": "claude",
+    "flagged": false
+  }
+}

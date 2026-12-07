@@ -1,0 +1,18 @@
+{
+ "911a1ada54e14c3797b793d029159b51": "yes",
+ "a6785cfb22fe4e2dadd3b5675043466f": "No",
+ "d30e777a5eb4477c945409e97d45f4fd": "I don't have a DSA platform link on file for Dakshata, so I haven't supplied one. The only LeetCode link in the repo is in Rohit's `data/profile.json`, which is not hers, so I left it out.\n\nSuggested chatbot reply, pending her link: \"I don't have a DSA platform profile link to share right now; I can provide one on request.\"\n\nTo finish this, Dakshata needs to supply her DSA profile URL. Once you have it, I can use it in the reply.",
+ "0eb1a546c6d94c91a3dc652af683b033": "I don't have a DSA platform profile link on file for Dakshata, so I can't attach one here.",
+ "8ffe0609292f42dab0c9b7253a0615a9": "I can't answer this truthfully from the files I have. Nothing in `profiles/dakshata/` mentions a CA, CS, CMA, CFA or any other professional qualification. The only education entry is the degree-level rule at `profiles/dakshata/answers.json:328`. Please confirm with Dakshata before this is submitted.",
+ "c0287d91ac5c4edf9f6f735cb3767b8c": "No",
+ "91045924a73748a59675dc80c0f76505": "I don't have a DSA platform profile for this applicant. My LinkedIn profile is https://www.linkedin.com/in/dakshata-patil-00a5782bb/.",
+ "10ee13005ea6415f933ec1f1d9016125": "Yes\n\n*Note: The profile doesn't mention a PF account. I inferred \"Yes\" from her ~3 years of full-time employment in India, where employers typically enrol staff in EPF. Please confirm with her before submitting.*",
+ "7e2965dcc22f413eb3a76b6dc1a4ad09": "7",
+ "89f0d36629874afaa73f092fe095e704": "No",
+ "2857a71fb8c54403965857b73840976e": "No",
+ "f11c3b3ac0904003aacea7bf93b0a308": "No",
+ "c941fd8178924a4b8f4ffefba60b72c4": "I can't answer this one truthfully. The applicant profile has no 10th, 12th, or graduation percentages, and I won't invent them. Please enter the actual scores from the marksheets.",
+ "2eca889d1c2444d7bebf6da490729048": "None of the listed options is accurate for this profile. The profile shows about 3.3 years of total experience and does not mention Power BI, so every option (all 5+ years) would overstate her experience. This question needs a human answer: if she has some Power BI experience, the form should take her real figure, and if she has none, she should select whatever \"no experience\" option the form offers, or leave it for her to decide.",
+ "854bcdaa2da94613bf6ebbfe4525e0fb": "Notice period: 90 days",
+ "02c00cbcb68543fcb6b8d50138f73b09": "8th Dec 10:00 AM-1:00 PM"
+}
