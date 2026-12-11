@@ -35,11 +35,24 @@
   <button id="fill">Fill this page now</button>
   <button id="hunt">Hunt &amp; Apply jobs</button>
   <button id="refresh_resume" class="secondary">🔄 Refresh Naukri Resume</button>
+  <button id="test_claude" class="secondary">🤖 Test Claude connection</button>
+  <div id="claude_result" style="display:none;margin-top:4px;padding:6px 8px;border-radius:5px;font-size:12px;"></div>
   <button id="qarev" class="secondary">📋 Review Q&amp;A Cache</button>
   <button id="logs" class="secondary">📜 Live Logs</button>
   <button id="shareall" style="display:none;background:#059669">Share All Interests (Early Access)</button>
   <button id="stophunt" class="secondary" style="display:none">Stop Hunt</button>
   <button id="clear" class="secondary">Clear highlights</button>
+  <div class="setting" style="margin-top:10px;padding-top:8px;border-top:1px solid #e5e7eb">
+    <label for="hunt-sched">🕐 Auto-hunt every</label>
+    <select id="hunt-sched-hrs" style="width:52px;padding:3px 4px;border:1px solid #d1d5db;border-radius:5px;font-size:12px;">
+      <option value="2">2 h</option>
+      <option value="4">4 h</option>
+      <option value="6">6 h</option>
+      <option value="8">8 h</option>
+    </select>
+    <input type="checkbox" id="hunt-sched" style="width:auto">
+    <span class="saved" id="hunt-sched-saved">✓</span>
+  </div>
   <small>Green = filled · Amber = needs your answer · Purple = consent, tick it yourself. Auto-submits when 0 needs + no CAPTCHA.</small>
   <script src="popup.js"></script>
 </body>

@@ -14,7 +14,7 @@ Endpoints (only reachable from the extension: requests carrying a web-page Origi
                 Short / choice answers -> data/learned.json (reused on every form, exact question match).
                 Long free text or questions naming the company -> applications/<id>/answers.json only.
 """
-import base64, collections, csv, json, re, subprocess, sys, threading, time, uuid as _uuid
+import base64, collections, csv, json, os, re, subprocess, sys, threading, time, uuid as _uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -48,12 +48,17 @@ def _add_log(source: str, level: str, msg: str, extra: dict = None):
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8765
 
-# Resolve claude CLI once at startup — try PATH first, then known install locations
+# Resolve claude CLI once at startup — prefer claude.exe over .CMD wrappers
 def _find_claude() -> str:
     import shutil
     full = shutil.which("claude")
     if full:
-        return full  # full path e.g. C:\Users\rohit\.local\bin\claude.exe
+        # If the resolved path is a .CMD wrapper, look for claude.exe next to it
+        if full.upper().endswith(".CMD"):
+            exe = Path(full).parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
+            if exe.exists():
+                return str(exe)
+        return full
     for p in [
         Path.home() / ".local" / "bin" / "claude.exe",
         Path.home() / ".local" / "bin" / "claude",
@@ -447,7 +452,7 @@ def _is_flagged(answer: str) -> bool:
     ])
 
 
-def _claude_answer_question(qid: str, question: str, options: list, job_id: str):
+def _claude_answer_question(qid: str, question: str, options: list, job_id: str, qtype: str = "chips"):
     """Background thread: calls `claude -p` to answer a chatbot question, writes to chatbot_answers.json."""
     try:
         pdir = active_profile_dir()
@@ -462,18 +467,27 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
     nationality = profile.get("nationality", "Indian")
     passport    = profile.get("passport", {}).get("valid", False)
     linkedin    = profile.get("linkedin", "")
+    phone       = profile.get("phone", "")
+    email       = profile.get("email", "")
     edu         = profile.get("education", {})
     degree      = edu.get("degree", "")
+    degree_level = edu.get("degree_level", degree)
     school      = edu.get("school_short") or edu.get("school", "")
     grad_yr     = edu.get("end_year", "")
     grad_mo     = edu.get("end_month", "")
     start_yr    = edu.get("start_year", "")
     notice      = profile.get("notice_period_days", "")
+    notice_mo   = profile.get("notice_period_months", round(int(notice)/30) if notice else "")
     ctc         = profile.get("current_ctc_lpa", "")
     exp_ctc     = profile.get("expected_ctc_lpa", "")
     gender      = profile.get("gender", "")
     dob         = profile.get("date_of_birth", "")
     pan         = profile.get("pan", "")
+    pronoun     = "she" if str(gender).lower() in ("female", "f") else "he"
+    marital     = profile.get("marital_status", "")
+    differently_abled = profile.get("differently_abled", False)
+    requires_sponsorship = profile.get("requires_sponsorship", False)
+    relocate    = profile.get("work_mode", [])
 
     # Derive current age from DOB
     age_str = ""
@@ -487,67 +501,78 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
         except Exception:
             pass
 
+    work_auth_india = "Authorised to work in India"
+    work_auth_abroad = ("Will require employer visa sponsorship"
+                        if requires_sponsorship else "Authorised to work (no sponsorship needed)")
     profile_block = (
         f"Name: {name}\n"
         f"Gender: {gender}\n"
+        f"Marital status: {marital}\n"
         f"Date of birth: {dob} ({age_str})\n"
+        f"Phone: {phone}\n"
+        f"Email: {email}\n"
         f"Nationality: {nationality} (Indian citizen)\n"
         f"Has valid passport: {'Yes' if passport else 'No'}\n"
-        f"Work authorization: Currently authorised to work in India only. "
-        f"For any job OUTSIDE India, requires employer visa sponsorship. "
-        f"Has Indian passport so can apply for work visas abroad.\n"
+        f"Work authorization (India): {work_auth_india}\n"
+        f"Work authorization (abroad): {work_auth_abroad}\n"
         f"Location: {city}, Maharashtra, India\n"
         f"LinkedIn: {linkedin}\n\n"
         f"Education:\n"
-        f"  Degree: {degree}\n"
+        f"  Degree: {degree} ({degree_level})\n"
         f"  Institution: {school}\n"
-        f"  Duration: {start_yr} – {grad_mo} {grad_yr} (COMPLETED)\n"
-        f"  Field: Computer Science / Data & Analytics\n\n"
+        f"  Duration: {start_yr} – {grad_mo} {grad_yr} (COMPLETED)\n\n"
         f"Work experience ({yr} years total):\n"
-        f"  Current: {title} at {employer} (Pune)\n"
-        f"  Specialisation: Varicent ICM/SPM (incentive compensation management), "
-        f"data modelling, Excel/Advanced Excel, formula writing, report building\n"
-        f"  Also familiar with: SQL, Python basics, data pipelines\n\n"
+        f"  Current: {title} at {employer} ({city})\n\n"
         f"Job preferences:\n"
-        f"  Notice period: {notice} days (3 months)\n"
+        f"  Notice period: {notice} days ({notice_mo} months)\n"
         f"  Current CTC: {ctc} LPA\n"
         f"  Expected CTC: {exp_ctc} LPA\n"
         f"  PAN: {pan}\n"
-        f"  Open to: hybrid or on-site, relocate within India\n\n"
+        f"  Differently abled: {'Yes' if differently_abled else 'No'}\n\n"
         f"Key assumptions to use when answering:\n"
-        f"  - For work authorisation / visa questions for India jobs: 'Authorised to work'\n"
-        f"  - For work authorisation outside India: 'Will require visa sponsorship'\n"
-        f"  - For 'are you legally eligible to work': Yes (for India), 'will need sponsorship' (outside India)\n"
-        f"  - For gender: Female\n"
+        f"  - For work authorisation / visa (India): 'Authorised to work'\n"
+        f"  - For work authorisation (outside India): '{work_auth_abroad}'\n"
+        f"  - For gender: {gender}\n"
+        f"  - For marital status: {marital}\n"
+        f"  - For differently abled / disability: {'Yes' if differently_abled else 'No'}\n"
         f"  - For fresher/experienced: Experienced\n"
-        f"  - For highest qualification: Master's degree (MCA)\n"
-        f"  - For current salary: 4.8 LPA\n"
-        f"  - For expected salary: 10 LPA\n"
-        f"  - For notice period: 90 days / 3 months\n"
-        f"  - For relocation (ANY question about relocating or willingness to move): always Yes\n"
-        f"  - For 'living in / ready to relocate to Pune': Yes (she is currently in Pune)\n"
+        f"  - For highest qualification: {degree_level} ({degree})\n"
+        f"  - For current salary: {ctc} LPA\n"
+        f"  - For expected salary: {exp_ctc} LPA\n"
+        f"  - For notice period: {notice} days / {notice_mo} months\n"
+        f"  - For relocation (ANY question about relocating): always Yes\n"
+        f"  - For 'living in / ready to relocate to Pune': Yes ({pronoun} is in Pune)\n"
         f"  - For 'willing to relocate to [any Indian city]': Yes, open to relocation\n"
-        f"  - For immediate joiner: No, 90 days notice\n"
-        f"  - For professional certifications: None beyond MCA degree\n"
-        f"  - For years of relevant experience: ~3 years\n"
+        f"  - For immediate joiner: No, {notice} days notice\n"
+        f"  - For years of relevant experience: ~{yr} years\n"
     )
 
     opts_str = ""
     if options:
-        opts_str = f"\nOptions (pick one EXACTLY as written, no rephrasing): {' | '.join(options[:10])}"
+        if qtype == "multi_chips":
+            opts_str = (
+                f"\nOptions (multi-select — pick ALL that apply, joined by ' | ', EXACTLY as written): "
+                f"{' | '.join(options[:15])}"
+            )
+        else:
+            opts_str = f"\nOptions (pick one EXACTLY as written, no rephrasing): {' | '.join(options[:10])}"
 
+    pick_rule = (
+        "- Options given (multi-select) → reply with ALL applicable options joined by ' | ', exact text.\n"
+        if qtype == "multi_chips" else
+        "- Options given → reply with ONLY the exact option text that best fits.\n"
+    )
     prompt = (
-        f"You are a job-application form-filling assistant. Do NOT use any tools or read any files.\n"
-        f"All information you need is provided in the applicant profile below.\n"
-        f"Output ONLY the answer — no explanation, no preamble, no reasoning.\n\n"
+        f"Fill in a job application form field for the applicant whose profile is below.\n"
+        f"Output ONLY the answer — a single value or 1-2 sentences. No preamble, no reasoning, no labels.\n\n"
         f"=== APPLICANT PROFILE ===\n{profile_block}\n"
         f"{opts_str}\n\n"
         f"Question: {question}\n\n"
         f"Rules:\n"
-        f"- Options given → reply with ONLY the exact option text that best fits.\n"
-        f"- Free text → reply with 1-2 sentences max, truthful, using the profile above.\n"
-        f"- Use the 'Key assumptions' section to answer standard form questions confidently.\n"
-        f"- Never say you cannot answer or that information is unavailable."
+        f"{pick_rule}"
+        f"- Free text → reply with 1-2 sentences max, truthful, using only the profile above.\n"
+        f"- Use the 'Key assumptions' section to answer standard questions confidently.\n"
+        f"- If a question cannot be answered from the profile, reply with the word: FLAG"
     )
     print(f"\033[36m[claude] → [{qid[:8]}] profile={name} | Q: {question[:70]}\033[0m", flush=True)
     if options:
@@ -557,6 +582,8 @@ def _claude_answer_question(qid: str, question: str, options: list, job_id: str)
         result = subprocess.run(
             [CLAUDE_CMD, "-p", prompt, "--model", "claude-haiku-5-5", "--allowedTools", ""],
             capture_output=True, text=True, timeout=45, encoding="utf-8",
+            stdin=subprocess.DEVNULL,
+            cwd=str(Path(os.environ.get("TEMP", os.environ.get("TMP", str(Path.home()))))),  # outside project so CLAUDE.md not loaded
         )
         elapsed = round(time.time() - t0, 1)
         answer = (result.stdout or "").strip()
@@ -634,7 +661,7 @@ def save_chatbot_question(body):
     _add_log('server', 'WAIT', f"→ Claude [{qid[:8]}] | {q['question'][:70]}")
     # Answer asynchronously via Claude CLI
     t = threading.Thread(target=_claude_answer_question,
-                         args=(qid, q["question"], q["options"], q["job_id"]),
+                         args=(qid, q["question"], q["options"], q["job_id"], q["type"]),
                          daemon=True)
     t.start()
     return qid
@@ -970,7 +997,8 @@ class H(BaseHTTPRequestHandler):
                 or self.path.startswith("/switch_profile") or self.path.startswith("/active_profile_data") \
                 or self.path.startswith("/review") or self.path.startswith("/qa_") \
                 or self.path.startswith("/logs") or self.path.startswith("/log_stream") \
-                or self.path.startswith("/resume_b64") or self.path.startswith("/naukri_refresh_now"):
+                or self.path.startswith("/resume_b64") or self.path.startswith("/naukri_refresh_now") \
+                or self.path.startswith("/test_claude"):
             return True
         if origin and not origin.startswith("chrome-extension://") \
                 and not origin.startswith("http://127.0.0.1"):  # web pages may not read profile
@@ -1016,6 +1044,29 @@ class H(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         if self.path.startswith("/health"):
             return self._send(200, {"ok": True})
+        if self.path.startswith("/test_claude"):
+            import time as _t
+            t0 = _t.time()
+            try:
+                r = subprocess.run(
+                    [CLAUDE_CMD, "-p", "Reply with exactly: OK", "--model", "claude-haiku-5-5", "--allowedTools", ""],
+                    capture_output=True, text=True, timeout=30, encoding="utf-8",
+                    stdin=subprocess.DEVNULL,
+                    cwd=str(Path(os.environ.get("TEMP", os.environ.get("TMP", str(Path.home()))))),
+                )
+                elapsed = round(_t.time() - t0, 1)
+                answer = (r.stdout or "").strip()
+                if answer:
+                    return self._send(200, {"ok": True, "elapsed": elapsed, "answer": answer[:80]}, cors=True)
+                else:
+                    err = (r.stderr or "").strip()[:200]
+                    return self._send(200, {"ok": False, "elapsed": elapsed, "error": err or "empty reply"}, cors=True)
+            except subprocess.TimeoutExpired:
+                return self._send(200, {"ok": False, "error": "timeout after 30s"}, cors=True)
+            except FileNotFoundError:
+                return self._send(200, {"ok": False, "error": f"claude not found at: {CLAUDE_CMD}"}, cors=True)
+            except Exception as e:
+                return self._send(200, {"ok": False, "error": str(e)}, cors=True)
         if self.path.startswith("/chatbot_answer"):
             from urllib.parse import parse_qs, urlparse as _up
             qid = parse_qs(_up(self.path).query).get("id", [""])[0]
@@ -1045,13 +1096,22 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/logs"):
             return self._send_html(_LOGS_PAGE_HTML)
         if self.path.startswith("/resume_b64"):
-            # Returns the active profile's master.pdf as base64 so the
-            # extension background worker can inject it into Naukri's file input.
+            # Returns the active profile's PDF as base64 for Naukri resume upload.
+            # Looks in: 1) profile dir  2) resume/master.pdf  3) resume/<name>.pdf
             pdir = active_profile_dir()
             pdfs = sorted(pdir.glob("*.pdf")) if pdir else []
             pdf = pdfs[0] if pdfs else None
             if not pdf or not pdf.exists():
-                return self._send(404, {"error": "no PDF in active profile"}, cors=True)
+                # fallback: resume/master.pdf or first PDF in resume/
+                resume_dir = ROOT / "resume"
+                master = resume_dir / "master.pdf"
+                if master.exists():
+                    pdf = master
+                else:
+                    fallbacks = sorted(resume_dir.glob("*.pdf"))
+                    pdf = fallbacks[0] if fallbacks else None
+            if not pdf or not pdf.exists():
+                return self._send(404, {"error": "no PDF in active profile or resume/"}, cors=True)
             import base64 as _b64
             data = _b64.b64encode(pdf.read_bytes()).decode()
             _add_log("server", "INFO", f"Served resume_b64 ({pdf.stat().st_size//1024}KB)")

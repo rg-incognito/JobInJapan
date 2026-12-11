@@ -241,7 +241,8 @@
     const p = P(), c = S.ctx;
     const map = {
       salary_ask: c.salary_ask || "", salary_currency: (c.salary_ask || "").split(" ")[0] || "",
-      current_ctc: p.current_ctc_text || "", notice: p.notice_text || "", dob: p.date_of_birth || "",
+      current_ctc: p.current_ctc_text || "", notice: p.notice_text || "",
+      dob: (() => { const d = p.date_of_birth || ""; const [y,m,dd] = d.split("-"); return (dd && m && y) ? dd+m+y : d; })(),
       cover_letter: c.cover ? c.cover.text : "", why_country: c.why_country || "",
       reason_looking_now_script: p.reason_looking_now_script || "", reason_left_dmg_script: p.reason_left_dmg_script || "",
       job_city: ((c.job && c.job.location) || "").split(/[,;/(]/)[0].trim(), current_employer: p.current_employer || "",

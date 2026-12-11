@@ -6,19 +6,90 @@ const REFRESH_ALARM  = "naukri_resume_refresh";
 const REFRESH_MINS   = 180;   // 3 hours
 const NAUKRI_PROFILE = "https://www.naukri.com/mnjuser/profile";
 
+// ── Scheduled Naukri hunt ─────────────────────────────────────────────
+const HUNT_ALARM     = "naukri_hunt_schedule";
+const HUNT_START_URL = "https://www.naukri.com/jobs";
+
 // Create alarm on install / SW startup (re-creates if already exists).
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
   chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: REFRESH_MINS });
+  await _recreateHuntAlarm();
 });
 // Also create on service worker start (in case it was cleared)
 chrome.alarms.get(REFRESH_ALARM, (a) => {
   if (!a) chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: REFRESH_MINS });
 });
+_recreateHuntAlarm();
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== REFRESH_ALARM) return;
-  await _doNaukriRefresh("alarm");
+  if (alarm.name === REFRESH_ALARM) { await _doNaukriRefresh("alarm"); return; }
+  if (alarm.name === HUNT_ALARM)    { await _doScheduledHunt();         return; }
 });
+
+async function _recreateHuntAlarm() {
+  chrome.alarms.clear(HUNT_ALARM);
+  const { huntSchedule } = await chrome.storage.local.get("huntSchedule");
+  if (!huntSchedule?.enabled) return;
+  const mins = (huntSchedule.intervalHrs || 4) * 60;
+  chrome.alarms.create(HUNT_ALARM, { periodInMinutes: mins });
+}
+
+async function _doScheduledHunt() {
+  const { huntSchedule } = await chrome.storage.local.get("huntSchedule");
+  if (!huntSchedule?.enabled) {
+    console.log("[HuntAlarm] Schedule not enabled — skipping");
+    return;
+  }
+
+  const { nfHunt } = await chrome.storage.local.get("nfHunt");
+  if (nfHunt?.active) {
+    console.log("[HuntAlarm] Hunt already active — skipping");
+    fetch(`${SERVER}/hunt_log`, { method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ source:"extension", level:"WAIT", msg:"[HuntAlarm] Already active — skipped" }) }).catch(()=>{});
+    return;
+  }
+
+  console.log("[HuntAlarm] Starting scheduled hunt");
+  try {
+    // Log to server
+    fetch(`${SERVER}/hunt_log`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "extension", level: "OK", msg: "Scheduled hunt triggered by alarm" }),
+    }).catch(() => {});
+
+    // Open (or reuse) a background Naukri tab
+    const existing = await chrome.tabs.query({ url: "*://www.naukri.com/*" });
+    let tab;
+    if (existing.length) {
+      tab = existing[0];
+    } else {
+      tab = await chrome.tabs.create({ url: HUNT_START_URL, active: false });
+      await new Promise((res, rej) => {
+        const id = tab.id;
+        const listener = (tid, info) => {
+          if (tid === id && info.status === "complete") {
+            chrome.tabs.onUpdated.removeListener(listener);
+            res();
+          }
+        };
+        chrome.tabs.onUpdated.addListener(listener);
+        setTimeout(() => { chrome.tabs.onUpdated.removeListener(listener); rej(new Error("timeout")); }, 25000);
+      });
+    }
+
+    // Ask the naukri.js content script to start the hunt
+    const res = await chrome.tabs.sendMessage(tab.id, { type: "naukri_hunt_trigger" })
+      .catch(async () => {
+        // Content script not yet ready — wait and retry once
+        await new Promise(r => setTimeout(r, 1500));
+        return chrome.tabs.sendMessage(tab.id, { type: "naukri_hunt_trigger" }).catch(() => null);
+      });
+    if (!res?.ok) console.warn("[HuntAlarm] sendMessage failed — content script may not be loaded");
+  } catch (e) {
+    console.error("[HuntAlarm] Error:", e.message || e);
+  }
+}
 
 async function _doNaukriRefresh(trigger) {
   const logPfx = `[NaukriRefresh/${trigger}]`;
@@ -49,28 +120,14 @@ async function _doNaukriRefresh(trigger) {
       });
     }
 
-    // 3. Inject resume into #attachCV and fire change event
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: (b64, name) => {
-        const inp = document.getElementById("attachCV");
-        if (!inp) return { ok: false, error: "No #attachCV input" };
-        try {
-          const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-          const file  = new File([bytes], name, { type: "application/pdf", lastModified: Date.now() });
-          const dt    = new DataTransfer();
-          dt.items.add(file);
-          inp.files = dt.files;
-          inp.dispatchEvent(new Event("change", { bubbles: true }));
-          return { ok: true };
-        } catch (e) {
-          return { ok: false, error: String(e) };
-        }
-      },
-      args: [b64, name],
-    });
+    // 3. Ask naukri.js content script to inject resume into #attachCV
+    const res = await chrome.tabs.sendMessage(tab.id, { type: "naukri_resume_refresh", b64, name })
+      .catch(async (e) => {
+        // Content script not yet ready (tab just opened) — wait a bit and retry once
+        await new Promise(r => setTimeout(r, 1500));
+        return chrome.tabs.sendMessage(tab.id, { type: "naukri_resume_refresh", b64, name }).catch(() => null);
+      });
 
-    const res = results?.[0]?.result;
     if (res?.ok) {
       console.log(logPfx, "✓ Resume uploaded:", name);
       // Log to server
@@ -152,8 +209,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply({ ok: false, error: String(e) });
       }
     } else if (msg.type === "naukri_refresh") {
-      await _doNaukriRefresh("manual");
+      reply({ ok: true }); // reply before the async work so popup doesn't timeout
+      _doNaukriRefresh("manual");
+    } else if (msg.type === "hunt_schedule_update") {
       reply({ ok: true });
+      _recreateHuntAlarm();
+    } else if (msg.type === "hunt_now") {
+      reply({ ok: true });
+      _doScheduledHunt();
     } else if (msg.type === "health") {
       try {
         const r = await fetch(SERVER + "/health");

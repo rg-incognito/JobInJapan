@@ -18,8 +18,15 @@
     pendingClaude: null, // {id, qKey, qText, type} while waiting for Claude to answer
   };
 
+  // Safe wrappers — chrome.storage throws "Extension context invalidated" after an extension reload
+  const store = {
+    get:    (...a) => { try { return chrome.storage.local.get(...a);    } catch { return Promise.resolve({}); } },
+    set:    (o)   => { try { return chrome.storage.local.set(o);        } catch { return Promise.resolve();   } },
+    remove: (k)   => { try { return chrome.storage.local.remove(k);     } catch { return Promise.resolve();   } },
+  };
+
   // Load user-configurable settings from storage
-  chrome.storage.local.get({ years_exp: 3.5 }, ({ years_exp }) => { S.yearsExp = years_exp; });
+  store.get({ years_exp: 3.5 }).then(({ years_exp }) => { if (years_exp != null) S.yearsExp = years_exp; });
 
   const sleep  = ms => new Promise(r => setTimeout(r, ms));
   const norm   = s  => (s || '').replace(/[\s*✱]+/g, ' ').trim();
@@ -366,9 +373,24 @@
       S.panelRoot.style.right  = 'auto';
       S.panelRoot.style.bottom = 'auto';
     });
-    document.addEventListener('mouseup', () => { drag = false; });
+    document.addEventListener('mouseup', () => {
+      if (drag) {
+        try { localStorage.setItem('nf_panel_pos', JSON.stringify({ left: S.panelRoot.style.left, top: S.panelRoot.style.top })); } catch {}
+      }
+      drag = false;
+    });
 
     (document.body || document.documentElement).appendChild(S.panelRoot);
+    // Restore last dragged position
+    try {
+      const saved = JSON.parse(localStorage.getItem('nf_panel_pos') || 'null');
+      if (saved?.left && saved?.top) {
+        S.panelRoot.style.left   = saved.left;
+        S.panelRoot.style.top    = saved.top;
+        S.panelRoot.style.right  = 'auto';
+        S.panelRoot.style.bottom = 'auto';
+      }
+    } catch {}
   }
 
   function renderPanel(msg) {
@@ -563,29 +585,46 @@
     }
   }
 
+  // CSS selector for all chip/option container elements — used to exclude their text
+  const CHIP_SEL = 'label.ssrc__label,label.mcc__label,div.chatbot_Chip,[class*="chipItem"],button,[role=button]';
+
   function getLastBotMessage(modal) {
+    // isVis handles position:fixed containers correctly (offsetParent is null for fixed elements)
     const sels = [
+      // Naukri-specific chatbot message classes (most reliable)
+      '[class*="chatbot_message"],[class*="chatbot_Message"],[class*="chatbotMessage"]',
+      '[class*="receivedMessage"],[class*="received_message"],[class*="receiveMessage"]',
+      '[class*="botMessage"],[class*="bot_message"],[class*="BotMessage"]',
+      // Generic patterns
       '[class*="receive"],[class*="Receive"]',
       '[class*="bot-msg"],[class*="botMsg"],[class*="bot_msg"]',
       '[class*="ai-msg"],[class*="system-msg"],[class*="ssrc-receive"]',
       '[class*="incoming"],[class*="left-msg"]',
     ];
     for (const sel of sels) {
-      const els = [...modal.querySelectorAll(sel)].filter(el => el.offsetParent);
+      const els = [...modal.querySelectorAll(sel)].filter(isVis);
       if (!els.length) continue;
-      const last   = els[els.length - 1];
-      const leaves = [...last.querySelectorAll('*')].filter(el => !el.children.length && el.textContent.trim());
-      const txt    = leaves.length ? norm(leaves[leaves.length - 1].textContent) : norm(last.textContent);
+      const last = els[els.length - 1];
+      // Exclude leaves that live inside chip/button elements (mcc__label, ssrc__label, etc.)
+      // so that when a bot-message element contains both question text AND chip options,
+      // we return the question text rather than the last chip label.
+      const leaves = [...last.querySelectorAll('*')].filter(el =>
+        !el.children.length &&
+        el.textContent.trim() &&
+        !el.closest(CHIP_SEL)
+      );
+      const txt = leaves.length ? norm(leaves[leaves.length - 1].textContent) : norm(last.textContent);
       if (txt.length > 5) return txt;
     }
-    // Fallback: scan for question-like visible text in the modal
-    const all = [...modal.querySelectorAll('span,p,div')].filter(el =>
-      el.offsetParent && !el.children.length && el.textContent.trim().length > 10
+    // Fallback: scan ALL leaf text nodes in the modal, bottom-up, skipping chip/button text
+    const chipTexts = new Set([...modal.querySelectorAll(CHIP_SEL)].map(el => el.textContent.trim()));
+    const all = [...modal.querySelectorAll('span,p,div,label,h1,h2,h3,h4,h5')].filter(el =>
+      isVis(el) && !el.children.length && el.textContent.trim().length > 8
     );
     for (let i = all.length - 1; i >= 0; i--) {
       const t = norm(all[i].textContent);
-      if (t.length > 10 && t.length < 300
-          && (/\?$/.test(t) || /(ctc|notice|experience|salary|lakh|joining|current|expected)/i.test(t)))
+      if (t.length > 8 && t.length < 400 && !chipTexts.has(all[i].textContent.trim()) &&
+          !all[i].closest(CHIP_SEL))
         return t;
     }
     return '';
@@ -736,14 +775,23 @@
     try {
       const qText = getLastBotMessage(modal);
       const qKey  = qText.slice(0, 80);
-      if (!qText || S.answeredQs.has(qKey)) { S.running = false; return; }
+      if (!qText) {
+        huntLog('WAIT', 'No bot question text found — waiting for chatbot to render',
+          { job_idx: S.huntIdx, job_total: S.huntTotal });
+        S.running = false; return;
+      }
+      if (S.answeredQs.has(qKey)) {
+        huntLog('WAIT', `Already answered: "${qKey.slice(0, 50)}" — waiting for next Q`,
+          { job_idx: S.huntIdx, job_total: S.huntTotal });
+        S.running = false; return;
+      }
 
       let m = matchQ(qText);
 
       // If Claude is currently answering this question, poll for the reply
       if (S.pendingClaude?.qKey === qKey) {
-        // Timeout: if Claude hasn't answered in 30s, give up and fall through to manual
-        if (Date.now() - (S.pendingClaude.ts || 0) > 30000) {
+        // Timeout: if Claude hasn't answered in 50s, give up and fall through to manual
+        if (Date.now() - (S.pendingClaude.ts || 0) > 50000) {
           huntLog('ERR', `Claude timeout — ${qText.slice(0, 55)} needs manual answer`, { job_idx: S.huntIdx, job_total: S.huntTotal });
           status(`⏰ Claude timed out — answer manually`);
           S.pendingClaude = null;
@@ -753,8 +801,17 @@
         try {
           const r = await fetch(`http://127.0.0.1:8765/chatbot_answer?id=${encodeURIComponent(S.pendingClaude.id)}`);
           if (r.ok) {
-            const { answer } = await r.json();
+            const data = await r.json();
+            const { answer } = data;
             if (answer !== null && answer !== undefined) {
+              // Skip flagged answers — Claude said it can't answer; mark as needs_input
+              if (data.flagged) {
+                huntLog('WAIT', `Q: ${qText.slice(0, 55)} → Claude flagged (no answer) — needs manual input`,
+                  { job_idx: S.huntIdx, job_total: S.huntTotal });
+                S.pendingClaude = null;
+                S.answeredQs.add(qKey); S.needs++;
+                S.running = false; return;
+              }
               const { type } = S.pendingClaude;
               S.pendingClaude = null;
               if (type === 'chips') {
@@ -772,6 +829,53 @@
                     { job_idx: S.huntIdx, job_total: S.huntTotal });
                   S.running = false; return;
                 }
+              } else if (type === 'multi_chips') {
+                // Claude returns answers joined by ' | ' — click ALL matching checkboxes then Save once
+                const picks = norm(answer).split(/\s*\|\s*|\s*,\s*/g).map(s => s.toLowerCase().trim()).filter(Boolean);
+                const toClick = [];
+                for (const lo of picks) {
+                  const c = chips.find(c => low(c.textContent) === lo)
+                         || chips.find(c => low(c.textContent).includes(lo))
+                         || chips.find(c => lo.includes(low(c.textContent)));
+                  if (c && !toClick.includes(c)) toClick.push(c);
+                }
+                if (toClick.length) {
+                  await sleep(200);
+                  for (const chip of toClick) {
+                    const inp = chip.querySelector('input[type="checkbox"]')
+                             || document.getElementById(chip.getAttribute('for') || '__none__');
+                    if (inp) {
+                      try {
+                        // Set checked via native setter + fire events — do NOT call chip.click()
+                        // after this, because label.click() toggles the checkbox back to unchecked!
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').set.call(inp, true);
+                        inp.dispatchEvent(new Event('change', { bubbles: true }));
+                        inp.dispatchEvent(new Event('input',  { bubbles: true }));
+                      } catch { chip.click(); }  // fallback: direct click if native setter throws
+                    } else {
+                      chip.click();
+                    }
+                    await sleep(300);
+                  }
+                  await sleep(400);
+                  let save = findSendBtn(modal);
+                  if (!save) {
+                    // Save button still disabled — force-enable and try anyway
+                    const saveWrap = modal.querySelector('.send');
+                    if (saveWrap) saveWrap.classList.remove('disabled');
+                    save = modal.querySelector('.sendMsg');
+                  }
+                  if (save && isVis(save)) { save.click(); await sleep(400); }
+                  S.answeredQs.add(qKey); S.filled++;
+                  huntLog('Q', `Q: ${qText.slice(0, 55)} → Claude → [${toClick.map(c => norm(c.textContent)).join(' | ')}]`,
+                    { job_idx: S.huntIdx, job_total: S.huntTotal });
+                  S.running = false; return;
+                }
+                // No matching chip found — log and mark as needing manual answer
+                huntLog('WAIT', `Q: ${qText.slice(0, 55)} → multi_chips no match for "${answer.slice(0, 50)}"`,
+                  { job_idx: S.huntIdx, job_total: S.huntTotal });
+                S.answeredQs.add(qKey); S.needs++;
+                S.running = false; return;
               } else {
                 m = { key: 'claude', value: answer };
                 huntLog('Q', `Q: ${qText.slice(0, 55)} → Claude → text "${answer}"`,
@@ -791,14 +895,9 @@
 
       // MCQ / chips — always delegate to Claude; matchQ guesses are unreliable for multi-option questions
       if (hasChips) {
-        // Skip-only chips → advance without asking
-        const skipOnly = chips.find(c => /skip\s+(this\s+)?(question|step)/i.test(c.textContent));
-        if (skipOnly && chips.every(c => /skip/i.test(c.textContent))) {
-          await clickChipAndSave(modal, skipOnly);
-          S.answeredQs.add(qKey);
-          huntLog('WAIT', `Q: ${qText.slice(0, 55)} → auto-skipped`, { job_idx: S.huntIdx, job_total: S.huntTotal });
-          S.running = false; return;
-        }
+        // mcc__label = multi-checkbox (pick several); ssrc__label / chatbot_Chip = single-select
+        const isMulti = chips.some(c => c.classList.contains('mcc__label'));
+        const chipType = isMulti ? 'multi_chips' : 'chips';
         // Ask Claude for every chip question
         if (!S.pendingClaude) {
           const optLabels = chips.map(c => norm(c.textContent));
@@ -807,9 +906,9 @@
           try {
             const r = await fetch('http://127.0.0.1:8765/chatbot_question', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ question: qText, options: optLabels, type: 'chips', job_id: S.ctx?.job?.job_id || '' }),
+              body: JSON.stringify({ question: qText, options: optLabels, type: chipType, job_id: S.ctx?.job?.job_id || '' }),
             });
-            if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: 'chips', ts: Date.now() }; }
+            if (r.ok) { const { id } = await r.json(); if (id) S.pendingClaude = { id, qKey, qText, type: chipType, ts: Date.now() }; }
           } catch {}
         }
         if (S.pendingClaude) {
@@ -1055,9 +1154,13 @@
   const HUNT_SKIP_RX_SWE  = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|data engineer|data analyst|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
   const HUNT_SKIP_RX_DATA = /\bqa\b|quality assurance|\bqe\b|\btest(er|ing)\b|\bsdet\b|automation (engineer|tester)|devops|site reliability|frontend[- ]only|\bstaff\s+engineer\b|\bprincipal\b|\bdirector\b|\bvp\b|\bhead of\b/i;
   const HUNT_SEARCH_URLS_DATA = [
-    'https://www.naukri.com/mnjuser/recommendedjobs',
+    'https://www.naukri.com/varicent-compensation-analyst-sales-compensation-icm-jobs?k=varicent%2C%20compensation%20analyst%2C%20sales%20compensation%2C%20icm',
+    'https://www.naukri.com/jobs?keyword=varicent&experience=0,5&jobAge=7',
+    'https://www.naukri.com/jobs?keyword=varicent+developer&experience=0,5&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=varicent+consultant&experience=0,5&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=varicent+analyst&experience=0,5&jobAge=15',
+    'https://www.naukri.com/jobs?keyword=ICM+varicent&experience=0,5&jobAge=15',
     'https://www.naukri.com/jobs?keyword=data+analyst&experience=0,5&salary=5,15&jobAge=15',
-    'https://www.naukri.com/jobs?keyword=varicent+developer&experience=0,5&salary=5,15&jobAge=15',
   ];
   function getHuntConfig(profileName) {
     const isData = /dakshata/i.test(profileName || '');
@@ -1084,12 +1187,12 @@
   }
 
   async function getHunt() {
-    const { nfHunt } = await chrome.storage.local.get('nfHunt');
+    const { nfHunt } = await store.get('nfHunt');
     return nfHunt || null;
   }
   async function putHunt(patch) {
     const cur = await getHunt() || {};
-    await chrome.storage.local.set({ nfHunt: { ...cur, ...patch } });
+    await store.set({ nfHunt: { ...cur, ...patch } });
   }
 
   async function maybeResumeHunt() {
@@ -1242,6 +1345,8 @@
       }
       if (waited % 10000 === 0 && waited < 60000) {
         huntLog('WAIT', `Still waiting… ${waited / 1000}s elapsed`, { job_idx: idx + 1, job_total: queue.length });
+        // Re-poke the filler in case MutationObserver missed a new question after a chip click
+        if (!S.running) detectAndFill(true);
       }
     }
     huntLog('ERR', 'Timeout 60s — form did not submit', { job_idx: idx + 1, job_total: queue.length });
@@ -1273,7 +1378,7 @@
       const r = await fetch('http://127.0.0.1:8765/active_profile');
       if (r.ok) profileName = (await r.json()).active || 'rohit';
     } catch {}
-    await chrome.storage.local.set({
+    await store.set({
       nfHunt: { active: true, queue: [], idx: 0, applied: [], phase: 'search', searchUrlIdx: 0, profileName }
     });
     const { searchUrls } = getHuntConfig(profileName);
@@ -1300,14 +1405,14 @@
       .filter(t => t.querySelector('button.unshared'));
     if (!tuples.length) { alert('No unshared early-access jobs found on this page.'); return; }
     const ids = tuples.map(t => t.dataset.jobId);
-    await chrome.storage.local.set({ nf_ear_ids: ids, nf_ear_idx: 0 });
+    await store.set({ nf_ear_ids: ids, nf_ear_idx: 0 });
     tuples[0].querySelector('button.unshared').click();
   }
 
   // Phase 2 (saveApply page): job was just shared; return to listing so next click has correct Referer
   async function earHandleSaveApply() {
     const { nf_ear_ids: ids, nf_ear_idx: idx } =
-      await chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx']);
+      await store.get(['nf_ear_ids', 'nf_ear_idx']);
     if (!ids?.length) return;
 
     const done  = (idx || 0) + 1;
@@ -1318,14 +1423,14 @@
     document.body?.appendChild(toast);
 
     if (done >= total) {
-      await chrome.storage.local.remove(['nf_ear_ids', 'nf_ear_idx']);
+      await store.remove(['nf_ear_ids', 'nf_ear_idx']);
       toast.textContent = `JobFill ✓ All ${total} interests shared! Returning…`;
       await sleep(1500);
       location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
       return;
     }
 
-    await chrome.storage.local.set({ nf_ear_idx: done });
+    await store.set({ nf_ear_idx: done });
     toast.textContent = `JobFill: ${done}/${total} done, loading list…`;
     await sleep(300);
     location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
@@ -1334,7 +1439,7 @@
   // Phase 3 (listing page): click the next button in the active share-all session
   async function earResumeOnListingPage() {
     const { nf_ear_ids: ids, nf_ear_idx: idx } =
-      await chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx']);
+      await store.get(['nf_ear_ids', 'nf_ear_idx']);
     if (!ids?.length || !idx) return;
 
     const targetId = ids[idx];
@@ -1347,10 +1452,10 @@
     // Button not found (already shared or no longer listed) — skip to next
     const nextIdx = idx + 1;
     if (nextIdx >= ids.length) {
-      await chrome.storage.local.remove(['nf_ear_ids', 'nf_ear_idx']);
+      await store.remove(['nf_ear_ids', 'nf_ear_idx']);
       return;
     }
-    await chrome.storage.local.set({ nf_ear_idx: nextIdx });
+    await store.set({ nf_ear_idx: nextIdx });
     location.href = 'https://www.naukri.com/mnjuser/recommended-earjobs';
   }
 
@@ -1371,13 +1476,25 @@
 
   // EAR Phase 3: resume active share-all when landing on the listing page
   if (location.href.includes('recommended-earjobs')) {
-    chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx'], ({ nf_ear_ids, nf_ear_idx }) => {
-      if (nf_ear_ids?.length && nf_ear_idx > 0) earResumeOnListingPage();
+    store.get(['nf_ear_ids', 'nf_ear_idx', 'nf_ear_autostart']).then(({ nf_ear_ids, nf_ear_idx, nf_ear_autostart }) => {
+      if (nf_ear_autostart) {
+        // Came from popup button on a non-EAR page — wait for React to render then auto-start
+        store.remove('nf_ear_autostart');
+        const tryStart = async () => {
+          for (let i = 0; i < 20; i++) {
+            if (document.querySelector('.tlc__tuple[data-job-id] button.unshared')) { earShareAll(); return; }
+            await sleep(400);
+          }
+        };
+        if (document.readyState === 'complete') tryStart(); else window.addEventListener('load', tryStart);
+      } else if (nf_ear_ids?.length && nf_ear_idx > 0) {
+        earResumeOnListingPage();
+      }
     });
     // Also fire on bfcache restoration (persisted = true)
     window.addEventListener('pageshow', e => {
       if (!e.persisted) return;
-      chrome.storage.local.get(['nf_ear_ids', 'nf_ear_idx'], ({ nf_ear_ids, nf_ear_idx }) => {
+      store.get(['nf_ear_ids', 'nf_ear_idx']).then(({ nf_ear_ids, nf_ear_idx }) => {
         if (nf_ear_ids?.length && nf_ear_idx > 0) earResumeOnListingPage();
       });
     });
@@ -1387,4 +1504,33 @@
     if (!window._nfHuntResumed) setTimeout(() => detectAndFill(), 1500);
   });
   setTimeout(() => { if (!S.panelRoot) detectAndFill(); }, 1600);
+
+  // Handle messages from the background worker
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg.type === 'naukri_hunt_trigger') {
+      startHunt();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (msg.type === 'naukri_stop_hunt') {
+      stopHunt();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (msg.type !== 'naukri_resume_refresh') return false;
+    const inp = document.getElementById('attachCV');
+    if (!inp) { sendResponse({ ok: false, error: 'No #attachCV' }); return false; }
+    try {
+      const bytes = Uint8Array.from(atob(msg.b64), c => c.charCodeAt(0));
+      const file  = new File([bytes], msg.name, { type: 'application/pdf', lastModified: Date.now() });
+      const dt    = new DataTransfer();
+      dt.items.add(file);
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      sendResponse({ ok: true });
+    } catch (e) {
+      sendResponse({ ok: false, error: String(e) });
+    }
+    return false;
+  });
 })();
